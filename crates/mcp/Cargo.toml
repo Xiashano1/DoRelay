@@ -1,0 +1,15 @@
+[package]
+name="dorelay-mcp"
+version.workspace=true
+edition.workspace=true
+license="Apache-2.0"
+[dependencies]
+dorelay-core.workspace=true
+chrono.workspace=true
+anyhow.workspace=true
+serde.workspace=true
+serde_json.workspace=true
+rmcp = {version="=0.8.5",features=["server","transport-io","macros"]}
+tokio = {version="1",features=["rt","macros","io-std"]}
+[target.'cfg(windows)'.dependencies]
+windows-sys={version="0.59",features=["Win32_Foundation","Win32_System_Time"]}

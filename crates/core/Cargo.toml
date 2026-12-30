@@ -1,0 +1,13 @@
+[package]
+name="dorelay-core"
+version.workspace=true
+edition.workspace=true
+license="Apache-2.0"
+[dependencies]
+anyhow.workspace=true
+chrono.workspace=true
+serde.workspace=true
+serde_json.workspace=true
+rusqlite = {version="0.32",features=["bundled"]}
+[target.'cfg(windows)'.dependencies]
+windows-sys={version='0.59',features=['Win32_Foundation','Win32_System_Threading']}
