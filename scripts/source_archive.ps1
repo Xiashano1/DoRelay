@@ -32,7 +32,7 @@ directory = "vendor"
 $asset=Join-Path $OutputDir "$prefix.zip"
 if(Test-Path $asset){throw 'Source asset exists'}
 # Python's ZipFile includes hidden files and supports Zip64.
-& python -c "from pathlib import Path; import sys,zipfile; src=Path(sys.argv[1]); dst=Path(sys.argv[2]); z=zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED,compresslevel=5); [z.write(f,src.name+'/'+f.relative_to(src).as_posix()) for f in src.rglob('*') if f.is_file()];z.close(); z=zipfile.ZipFile(dst);assert z.testzip() is None; print(len(z.namelist()),'source entries verified')" $source $asset
+& python -c "from pathlib import Path; import sys,zipfile; src=Path(sys.argv[1]); dst=Path(sys.argv[2]); z=zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED,compresslevel=5,strict_timestamps=False); [z.write(f,src.name+'/'+f.relative_to(src).as_posix()) for f in src.rglob('*') if f.is_file()];z.close(); z=zipfile.ZipFile(dst);assert z.testzip() is None; print(len(z.namelist()),'source entries verified')" $source $asset
 if($LASTEXITCODE){throw 'Source archive failed'}
 $hash=(Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
 Add-Content -Encoding ascii -LiteralPath (Join-Path $OutputDir 'SHA256SUMS.txt') -Value "$hash  $prefix.zip"

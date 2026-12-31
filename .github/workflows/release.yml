@@ -4,6 +4,9 @@ on:
   push:
     tags:
       - 'v[0-9]*.[0-9]*.[0-9]*'
+    # One-time retry of the unpublished v0.2.0 assets, without moving its tag.
+    branches:
+      - 'release/retry-v0.2.0'
 
 permissions:
   contents: write
@@ -20,13 +23,26 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Check tag and toolchain
         shell: pwsh
         run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($env:GITHUB_REF_TYPE -eq 'branch') {
+            if ($env:GITHUB_REF_NAME -ne 'release/retry-v0.2.0') { throw 'Unexpected release branch' }
+            $tag = 'v0.2.0'
+            # Keep only the corrected archive generator in ignored scratch.
+            # Build, tests, installer and source archive still use the exact released tag.
+            New-Item -ItemType Directory -Force dist | Out-Null
+            Copy-Item -LiteralPath scripts/source_archive.ps1 -Destination dist/source_archive_retry.ps1
+            git checkout --detach "refs/tags/$tag"
+            if ($LASTEXITCODE -or (git rev-parse HEAD) -ne '568e8f13a29858ac3854f0e3f16bcd55777dbb66') { throw 'Retry tag verification failed' }
+          }
           $version = [regex]::Match((Get-Content Cargo.toml -Raw),'(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
-          if ($env:GITHUB_REF_NAME -ne "v$version") { throw 'Tag and Cargo version differ' }
+          if ($tag -ne "v$version") { throw 'Tag and Cargo version differ' }
           "DORELAY_VERSION=$version" >> $env:GITHUB_ENV
+          "DORELAY_RELEASE_TAG=$tag" >> $env:GITHUB_ENV
           rustup toolchain install 1.101.0 --profile minimal --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { throw 'Rust setup failed' }
           rustup default 1.101.0-x86_64-pc-windows-msvc
@@ -81,7 +97,11 @@ jobs:
         env:
           CARGO_NET_OFFLINE: 'true'
         run: |
-          ./scripts/source_archive.ps1
+          if (Test-Path dist/source_archive_retry.ps1) {
+            ./dist/source_archive_retry.ps1
+          } else {
+            ./scripts/source_archive.ps1
+          }
           $out = "dist/packages-v$env:DORELAY_VERSION"
           Get-Content "$out/SHA256SUMS.txt"
 
@@ -92,7 +112,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $tag = $env:GITHUB_REF_NAME
+          $tag = $env:DORELAY_RELEASE_TAG
           $version = $env:DORELAY_VERSION
           $notes = "docs/RELEASE-$tag.md"
           if (!(Test-Path $notes)) { throw 'Missing version-specific release notes' }
