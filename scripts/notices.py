@@ -27,6 +27,8 @@ for p in sorted((pkgs[i] for i in seen if i in pkgs and pkgs[i]["source"]),key=l
         ld=d/libdir
         if ld.is_dir():files.extend(f for f in ld.iterdir() if f.is_file() and f.suffix.lower() in (".txt",".md",""))
     if p.get("license_file"):files.append(d/p["license_file"])
+    supplement=root/"third_party"/"licenses"/(p["name"]+"-"+p["version"])
+    if supplement.is_dir():files.extend(f for f in supplement.iterdir() if f.is_file())
     names=[];ident=p["name"]+" "+p["version"]
     for f in sorted(set(files)):
         if not f.is_file() or f.stat().st_size>600000:continue
@@ -36,8 +38,8 @@ for p in sorted((pkgs[i] for i in seen if i in pkgs and pkgs[i]["source"]),key=l
     heads.append(ident+" | "+str(p.get("license") or "see distribution")+" | "+str(p.get("repository") or "https://crates.io/crates/"+p["name"])+" | "+", ".join(names))
 out=dist/"THIRD_PARTY_NOTICES.txt"
 with out.open("w",encoding="utf-8") as f:
-    f.write("DoRelay Windows source preview (Cargo "+version+") | dependency inventory and included upstream notices\nCollects metadata and available root license files; not a legal compatibility certification.\n\n")
+    f.write("DoRelay Windows preview (Cargo "+version+") | dependency inventory and included upstream notices\nCollects metadata and available upstream license texts; not a legal compatibility certification.\nUnresolved notices: "+str(len(missing))+"\n\n")
     f.write("\n".join(heads));f.write("\n\n--- LICENSE TEXTS ---\n")
     for h,text in sorted(texts.items()):f.write("\n["+h+"]\n"+text+"\n")
-    f.write("\n--- No local root license text identified; consult source and corresponding source archive before public distribution ---\n"+"\n".join(missing)+"\n")
+    f.write("\n--- Unresolved license texts (must be zero for release) ---\n"+"\n".join(missing)+"\n")
 print(len(heads),"packages;",len(texts),"distinct notices;",len(missing),"without local root text")

@@ -175,7 +175,7 @@ export component DayWindow inherits Window {
     in-out property<bool> maximized:false;
     callback window-minimize();callback window-maximize();callback window-drag();callback window-resize(int);
     default-font-family:"Microsoft YaHei UI";default-font-size:14px;
-    in property <string> month-label; in property <string> selected-label;
+    in property <string> app-version; in property <string> month-label; in property <string> selected-label;
     in property <string> stats; in property <string> info;
     in property <string> main-label; in property <string> main-title;
     in property <string> main-id; in property <string> main-rev;
@@ -444,7 +444,7 @@ export component DayWindow inherits Window {
                                 Text{text:"关于";font-size:12px;color:Design.muted;}
                                 Rectangle{background:Design.surface;border-radius:11px;border-width:1px;border-color:Design.line;height:78px;
                                     VerticalLayout{padding:11px;spacing:5px;
-                                        Text{text:"DoRelay  ·  v0.1.0";font-size:15px;color:Design.ink;}
+                                        Text{text:"DoRelay  ·  v"+root.app-version;font-size:15px;color:Design.ink;}
                                         Text{text:"Rust + Slint 原生界面  /  SQLite 本地存储  /  MCP";font-size:11px;color:Design.muted;overflow:elide;}
                                         Text{text:"快捷键 Ctrl + Alt + Space · 不使用 WebView";font-size:11px;color:Design.muted;}
                                     }

@@ -1,0 +1,2 @@
+skia-safe 0.87.0 | Declared license: MIT
+00-LICENSE | https://raw.githubusercontent.com/rust-skia/rust-skia/e551f334ad5cbdf43abf15acf69efd919f6feebc/LICENSE

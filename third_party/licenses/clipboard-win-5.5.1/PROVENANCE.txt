@@ -1,0 +1,2 @@
+clipboard-win 5.5.1 | Declared license: BSL-1.0
+00-LICENSE | https://raw.githubusercontent.com/DoumanAsh/clipboard-win/f5c82a7986ab40b61fc11969cdc10a243e73c175/LICENSE

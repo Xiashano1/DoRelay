@@ -2,7 +2,7 @@
 from pathlib import Path
 import datetime as dt, json, os, subprocess, tempfile, sys
 root=Path(__file__).resolve().parents[1]
-server=Path(sys.argv[1]) if len(sys.argv)>1 else root/"dist/v0.1.0/dorelay-mcp.exe"
+server=Path(sys.argv[1]) if len(sys.argv)>1 else root/"dist/v0.2.0/dorelay-mcp.exe"
 with tempfile.TemporaryDirectory(prefix="dorelay-agent-") as tmp:
     env={**os.environ,"DORELAY_DB":str(Path(tmp)/"agent.db")}
     p=subprocess.Popen([str(server)],env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf-8")

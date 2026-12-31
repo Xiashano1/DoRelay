@@ -1,0 +1,3 @@
+const-field-offset-macro 0.1.5 | Declared license: MIT OR Apache-2.0
+00-Apache-2.0.txt | https://raw.githubusercontent.com/slint-ui/slint/7df9b3cbb70b46233bf4d49966d65f94f09fa6bd/helper_crates/const-field-offset/LICENSES/Apache-2.0.txt
+01-MIT.txt | https://raw.githubusercontent.com/slint-ui/slint/7df9b3cbb70b46233bf4d49966d65f94f09fa6bd/helper_crates/const-field-offset/LICENSES/MIT.txt

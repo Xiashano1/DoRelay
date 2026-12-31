@@ -746,6 +746,7 @@ fn run() -> Result<()> {
         Store::open(&path)?
     };
     let u = DayWindow::new()?;
+    u.set_app_version(env!("CARGO_PKG_VERSION").into());
     let r = ReminderWindow::new()?;
     let d = Local::now().date_naive();
     let a = Rc::new(App {

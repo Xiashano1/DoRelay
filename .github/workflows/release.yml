@@ -1,0 +1,121 @@
+name: Windows release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.[0-9]*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-x64:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Check tag and toolchain
+        shell: pwsh
+        run: |
+          $version = [regex]::Match((Get-Content Cargo.toml -Raw),'(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw 'Tag and Cargo version differ' }
+          "DORELAY_VERSION=$version" >> $env:GITHUB_ENV
+          rustup toolchain install 1.101.0 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'Rust setup failed' }
+          rustup default 1.101.0-x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'Rust setup failed' }
+          cargo fetch --locked
+          if ($LASTEXITCODE) { throw 'Dependency fetch failed' }
+
+      - name: Build and test
+        shell: pwsh
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo test --locked --release --workspace --jobs 4
+          if ($LASTEXITCODE) { throw 'Rust tests failed' }
+          ./scripts/build.ps1 -Jobs 4
+          $bin = "dist/v$env:DORELAY_VERSION/dorelay-mcp.exe"
+          python scripts/smoke_mcp.py $bin
+          if ($LASTEXITCODE) { throw 'MCP smoke test failed' }
+          python scripts/agent_onboarding.py $bin
+          if ($LASTEXITCODE) { throw 'MCP onboarding test failed' }
+          python scripts/compat_mcp.py $bin
+          if ($LASTEXITCODE) { throw 'Compatibility test failed' }
+
+      - name: Package and verify MSI and ZIPs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./scripts/package.ps1
+          $out = "dist/packages-v$env:DORELAY_VERSION"
+          $msi = (Resolve-Path "$out/DoRelay-v$env:DORELAY_VERSION-windows-x64.msi").Path
+          $log = Join-Path $env:RUNNER_TEMP 'dorelay-install.log'
+          $p = Start-Process msiexec.exe -ArgumentList @('/i',"`"$msi`"",'/qn','/l*v',"`"$log`"") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "Installer failed: $($p.ExitCode)" }
+          $program = Join-Path $env:LOCALAPPDATA 'Programs/DoRelay'
+          if (!(Test-Path (Join-Path $program 'dorelay.exe')) -or !(Test-Path (Join-Path $program 'dorelay-mcp.exe'))) { throw 'Missing installed executables' }
+          $p = Start-Process (Join-Path $program 'dorelay.exe') -ArgumentList '--self-check' -Wait -PassThru
+          if ($p.ExitCode) { throw 'Installed app self-check failed' }
+          python scripts/smoke_mcp.py (Join-Path $program 'dorelay-mcp.exe')
+          if ($LASTEXITCODE) { throw 'Installed MCP verification failed' }
+          # Only the disposable hosted runner profile is used for this sentinel.
+          $data = Join-Path $env:LOCALAPPDATA 'DoRelay'
+          New-Item -ItemType Directory -Force $data | Out-Null
+          $marker = Join-Path $data 'release-qa-marker.txt'
+          'preserve' | Set-Content $marker
+          $p = Start-Process msiexec.exe -ArgumentList @('/x',"`"$msi`"",'/qn') -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or (Test-Path (Join-Path $program 'dorelay.exe')) -or !(Test-Path $marker)) { throw 'Uninstall/data preservation test failed' }
+          Write-Host 'PASS: install, installed binaries, uninstall, separate data preservation'
+
+      - name: Create corresponding source and checksum list
+        shell: pwsh
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          ./scripts/source_archive.ps1
+          $out = "dist/packages-v$env:DORELAY_VERSION"
+          Get-Content "$out/SHA256SUMS.txt"
+
+      - name: Publish verified release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $version = $env:DORELAY_VERSION
+          $notes = "docs/RELEASE-$tag.md"
+          if (!(Test-Path $notes)) { throw 'Missing version-specific release notes' }
+          $out = "dist/packages-v$version"
+          $names = @("DoRelay-$tag-windows-x64.msi","DoRelay-$tag-windows-x64-portable.zip","DoRelay-$tag-mcp-windows-x64.zip","DoRelay-$tag-corresponding-source.zip","SHA256SUMS.txt")
+          $assets = @($names | ForEach-Object { (Resolve-Path (Join-Path $out $_)).Path })
+          $existing = gh release view $tag --json isDraft,tagName 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $state = $existing | ConvertFrom-Json
+            if (!$state.isDraft -or $state.tagName -ne $tag) { throw 'Refusing to change a published release' }
+            gh release upload $tag @assets --clobber
+            if ($LASTEXITCODE) { throw 'Draft asset upload failed' }
+          } else {
+            gh release create $tag --verify-tag --draft --prerelease --title "DoRelay $tag" --notes-file $notes @assets
+            if ($LASTEXITCODE) { throw 'Draft release creation failed' }
+          }
+          $release = gh release view $tag --json isDraft,tagName,assets | ConvertFrom-Json
+          if ($LASTEXITCODE -or !$release.isDraft -or $release.tagName -ne $tag -or $release.assets.Count -ne $names.Count) { throw 'Release verification failed' }
+          foreach ($name in $names) {
+            $match = @($release.assets | Where-Object { $_.name -eq $name })
+            $size = (Get-Item -LiteralPath (Join-Path $out $name)).Length
+            if ($match.Count -ne 1 -or $match[0].size -ne $size) { throw "Asset mismatch: $name" }
+          }
+          gh release edit $tag --draft=false --prerelease
+          if ($LASTEXITCODE) { throw 'Publish failed' }
+          gh release view $tag --json url,isDraft,isPrerelease,assets

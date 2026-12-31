@@ -5,7 +5,7 @@ from pathlib import Path
 from contextlib import closing
 import win32api,win32gui,win32con as C,win32process,win32event,win32service,psutil
 import os, subprocess, tempfile, time, json, datetime as dt, sqlite3,uuid
-root=Path(__file__).resolve().parents[1]; dist=Path(os.environ.get("DORELAY_QA_DIST", str(root/"dist/v0.1.0")));app=dist/"dorelay.exe";mcp=dist/"dorelay-mcp.exe"
+root=Path(__file__).resolve().parents[1]; dist=Path(os.environ.get("DORELAY_QA_DIST", str(root/"dist/v0.2.0")));app=dist/"dorelay.exe";mcp=dist/"dorelay-mcp.exe"
 name="DoRelay_QA_"+uuid.uuid4().hex
 desk=win32service.CreateDesktop(name,0,C.DESKTOP_CREATEWINDOW|C.DESKTOP_CREATEMENU|C.DESKTOP_READOBJECTS|C.DESKTOP_WRITEOBJECTS|C.DESKTOP_ENUMERATE,None)
 handles=[];owned=set()

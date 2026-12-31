@@ -7,6 +7,9 @@ pub fn save(a: &Rc<App>, u: &DayWindow, path: &str) -> Result<()> {
         ("梳理本周主线", Some("09:30-10:15")),
         ("把今天的主线交给 AI", None),
         ("留一点时间整理笔记", Some("17:00-18:30")),
+        ("阅读技术资料", Some("14:00-14:45")),
+        ("检查项目进度", Some("15:30")),
+        ("整理明日安排", None),
     ] {
         let item = a.db.add(t, &d.to_string(), c)?;
         if c == Some("09:30-10:15") {

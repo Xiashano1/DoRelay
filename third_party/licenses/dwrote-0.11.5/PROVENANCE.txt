@@ -1,0 +1,2 @@
+dwrote 0.11.5 | MPL-2.0 declared in Cargo metadata and source file headers, upstream commit 5bbe910f7156213cdbaca4e1addfe85ea8b421ef
+00-MPL-2.0.txt | https://raw.githubusercontent.com/spdx/license-list-data/v3.26.0/text/MPL-2.0.txt

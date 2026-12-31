@@ -8,7 +8,7 @@ import argparse, datetime as dt, json, os, pathlib, sqlite3, subprocess, tempfil
 from contextlib import closing
 root=pathlib.Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser()
-parser.add_argument("server", nargs="?", type=pathlib.Path, default=root/"dist/v0.1.0/dorelay-mcp.exe")
+parser.add_argument("server", nargs="?", type=pathlib.Path, default=root/"dist/v0.2.0/dorelay-mcp.exe")
 parser.add_argument("--legacy-v01", type=pathlib.Path)
 parser.add_argument("--legacy-v02", type=pathlib.Path)
 opts=parser.parse_args()

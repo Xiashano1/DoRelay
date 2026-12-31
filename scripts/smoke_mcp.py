@@ -1,7 +1,7 @@
 """Exercise the released MCP server over stdio against a fresh throwaway DB."""
 import json, os, pathlib, subprocess, tempfile, sys, datetime as dt
 root=pathlib.Path(__file__).resolve().parents[1]
-exe=pathlib.Path(sys.argv[1]) if len(sys.argv)>1 else root/"dist/v0.1.0/dorelay-mcp.exe"
+exe=pathlib.Path(sys.argv[1]) if len(sys.argv)>1 else root/"dist/v0.2.0/dorelay-mcp.exe"
 with tempfile.TemporaryDirectory(prefix="dorelay-mcp-") as tmp:
     env={**os.environ,"DORELAY_DB":str(pathlib.Path(tmp)/"test.sqlite3")}
     proc=subprocess.Popen([str(exe)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf-8",env=env)

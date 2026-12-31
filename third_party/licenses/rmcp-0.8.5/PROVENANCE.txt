@@ -1,0 +1,2 @@
+rmcp 0.8.5 | Declared license: MIT
+00-LICENSE | https://raw.githubusercontent.com/modelcontextprotocol/rust-sdk/941300acbe368a0edd9bb4921fb885b4c0763342/LICENSE

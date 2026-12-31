@@ -1,6 +1,6 @@
 # Dependency notices
 
-DoRelay source is licensed per module as documented in README. Dependencies retain their original licenses. This is a public source preview. Before public distribution, regenerate notices from the exact Cargo.lock and enabled features (including transitive crates, generated assets and fonts) and provide the matching complete source for the desktop binary.
+DoRelay source is licensed per module as documented in README. Dependencies retain their original licenses. Binary distributions include a dependency inventory regenerated from the locked workspace, original notices, the project license texts, and the matching corresponding-source archive. Refer to the release for the exact build.
 
 | Component | Chosen / upstream terms | Source |
 |---|---|---|

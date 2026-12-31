@@ -1,0 +1,3 @@
+integer-sqrt 0.1.5 | Declared license: Apache-2.0/MIT
+00-LICENSE-APACHE | https://raw.githubusercontent.com/derekdreery/integer-sqrt-rs/282d0d4e26fd41d888894f5578b9d7553f7be0c8/LICENSE-APACHE
+01-LICENSE-MIT | https://raw.githubusercontent.com/derekdreery/integer-sqrt-rs/282d0d4e26fd41d888894f5578b9d7553f7be0c8/LICENSE-MIT
