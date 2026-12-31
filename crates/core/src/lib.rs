@@ -19,6 +19,33 @@ pub struct Task {
     pub due_at: Option<i64>,
     pub done: bool,
     pub revision: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_minutes: Option<i64>,
+}
+impl Task {
+    pub fn time_label(&self) -> String {
+        let Some(start) = &self.time else {
+            return String::new();
+        };
+        let Some(minutes) = self.duration_minutes else {
+            return start.clone();
+        };
+        let Ok(clock) = NaiveTime::parse_from_str(start, "%H:%M") else {
+            return start.clone();
+        };
+        let (end, extra) = clock.overflowing_add_signed(chrono::Duration::minutes(minutes));
+        format!(
+            "{start}–{}{}",
+            if extra > 0 { "次日" } else { "" },
+            end.format("%H:%M")
+        )
+    }
+}
+/// A bounded sample of a calendar day, with the exact count of all tasks.
+pub struct CalendarSummary {
+    pub date: String,
+    pub count: i64,
+    pub samples: Vec<Task>,
 }
 pub struct Store {
     db: Connection,
@@ -77,6 +104,27 @@ fn due(date: &str, time: Option<&str>) -> Result<(Option<String>, Option<i64>)> 
         Ok((None, None))
     }
 }
+/// Accept a clock point or a local time interval. Earlier end times mean next day.
+fn schedule(date: &str, time: Option<&str>) -> Result<(Option<String>, Option<i64>, Option<i64>)> {
+    let input = time.unwrap_or("").trim();
+    if let Some((start, end)) = input.split_once(['-', '–', '—', '~', '至']) {
+        let start = start.trim();
+        let end = end.trim().trim_start_matches("次日").trim();
+        let (clock, ts) = due(date, Some(start))?;
+        ensure!(clock.is_some(), "区间必须填写开始时间");
+        let a = NaiveTime::parse_from_str(start, "%H:%M")?;
+        let b = NaiveTime::parse_from_str(end, "%H:%M").context("结束时间应为 HH:MM")?;
+        ensure!(b.format("%H:%M").to_string() == end, "结束时间应为 HH:MM");
+        let mut duration = b.signed_duration_since(a).num_minutes();
+        if duration < 0 {
+            duration += 1440;
+        }
+        ensure!((1..1440).contains(&duration), "开始与结束时间不能相同");
+        return Ok((clock, ts, Some(duration)));
+    }
+    let (clock, ts) = due(date, time)?;
+    Ok((clock, ts, None))
+}
 fn title(s: &str) -> Result<&str> {
     let v = s.trim();
     ensure!(
@@ -85,7 +133,9 @@ fn title(s: &str) -> Result<&str> {
     );
     Ok(v)
 }
-const SELECT: &str = "SELECT id,title,day,clock,due_at,done,rev FROM tasks";
+const TASK_FIELDS: &str =
+    "id,title,day,clock,due_at,done,rev,CASE WHEN clock IS NOT NULL THEN duration_minutes END";
+const SELECT: &str = "SELECT id,title,day,clock,due_at,done,rev,CASE WHEN clock IS NOT NULL THEN duration_minutes END FROM tasks";
 fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
     Ok(Task {
         id: r.get(0)?,
@@ -95,6 +145,7 @@ fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
         due_at: r.get(4)?,
         done: r.get(5)?,
         revision: r.get(6)?,
+        duration_minutes: r.get(7)?,
     })
 }
 impl Store {
@@ -111,8 +162,21 @@ impl Store {
         db.busy_timeout(Duration::from_secs(3))?;
         let ver: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         ensure!(ver <= 1, "数据库版本较新，请升级 DoRelay");
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
-        CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, day TEXT NOT NULL, clock TEXT, due_at INTEGER, done INTEGER NOT NULL DEFAULT 0, notified INTEGER NOT NULL DEFAULT 0, rev INTEGER NOT NULL DEFAULT 1);
+        let mode: String = db.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
+        if mode != "wal" && mode != "memory" {
+            db.execute_batch("PRAGMA journal_mode=WAL;")?;
+        }
+        db.execute_batch("PRAGMA foreign_keys=ON;")?;
+        // The common, already-migrated path must not acquire a writer lock or
+        // bump data_version every time a UI or MCP process opens the database.
+        if ver == 1 && Self::schema_ready(&db)? {
+            return Ok(Self { db });
+        }
+        let tx =
+            rusqlite::Transaction::new_unchecked(&db, rusqlite::TransactionBehavior::Immediate)?;
+        let locked_ver: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        ensure!(locked_ver <= 1, "数据库版本较新，请升级 DoRelay");
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, day TEXT NOT NULL, clock TEXT, due_at INTEGER, done INTEGER NOT NULL DEFAULT 0, notified INTEGER NOT NULL DEFAULT 0, rev INTEGER NOT NULL DEFAULT 1);
         CREATE INDEX IF NOT EXISTS tasks_day ON tasks(day,done,due_at);
         CREATE INDEX IF NOT EXISTS tasks_due ON tasks(done,notified,due_at);
         CREATE TABLE IF NOT EXISTS ui_undo (
@@ -121,15 +185,44 @@ impl Store {
             notified INTEGER NOT NULL, expected_rev INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS day_focus(day TEXT PRIMARY KEY, task_id INTEGER, source TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1);
         CREATE TABLE IF NOT EXISTS batch_requests(request_id TEXT PRIMARY KEY, payload TEXT NOT NULL, ids TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS app_preferences(key TEXT PRIMARY KEY,value INTEGER NOT NULL);
         PRAGMA user_version=1;")?;
+        // Additive v1 migration: existing public clients still read the original columns.
+        for table in ["tasks", "ui_undo"] {
+            let count:i64=tx.query_row(&format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name='duration_minutes'"),[],|r|r.get(0))?;
+            if count == 0 {
+                tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN duration_minutes INTEGER CHECK(duration_minutes IS NULL OR duration_minutes BETWEEN 1 AND 1439)"))?;
+            }
+        }
+        tx.commit()?;
         Ok(Self { db })
+    }
+    fn schema_ready(db: &Connection) -> Result<bool> {
+        let tables: i64 = db.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('tasks','ui_undo','day_focus','batch_requests','app_preferences')",
+            [], |r| r.get(0),
+        )?;
+        let indexes: i64 = db.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('tasks_day','tasks_due')",
+            [], |r| r.get(0),
+        )?;
+        if tables != 5 || indexes != 2 {
+            return Ok(false);
+        }
+        for table in ["tasks", "ui_undo"] {
+            let count: i64 = db.query_row(&format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name='duration_minutes'"), [], |r| r.get(0))?;
+            if count == 0 {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
     pub fn add(&self, text: &str, day: &str, clock: Option<&str>) -> Result<Task> {
         let t = title(text)?;
-        let (c, ts) = due(day, clock)?;
+        let (c, ts, duration) = schedule(day, clock)?;
         self.db.execute(
-            "INSERT INTO tasks(title,day,clock,due_at)VALUES(?,?,?,?)",
-            params![t, day, c, ts],
+            "INSERT INTO tasks(title,day,clock,due_at,duration_minutes)VALUES(?,?,?,?,?)",
+            params![t, day, c, ts, duration],
         )?;
         self.one(self.db.last_insert_rowid())
     }
@@ -159,8 +252,21 @@ impl Store {
         let old = self.one(id)?;
         let t = title(text.unwrap_or(&old.title))?;
         let d = day.unwrap_or(&old.date);
-        let (c, ts) = due(d, clock.or(old.time.as_deref()))?;
-        let n=self.db.execute("UPDATE tasks SET title=?1,day=?2,clock=?3,due_at=?4,notified=CASE WHEN due_at IS ?4 THEN notified ELSE 0 END,rev=rev+1 WHERE id=?5 AND rev=?6",params![t,d,c,ts,id,rev])?;
+        let (c, parsed_ts, duration) = match clock {
+            Some(v) => schedule(d, Some(v))?,
+            None => {
+                let (c, ts) = due(d, old.time.as_deref())?;
+                (c, ts, old.duration_minutes)
+            }
+        };
+        // Snooze keeps second-level precision. A title-only edit must not
+        // silently move the reminder or reset its acknowledgment.
+        let ts = if d == old.date && c == old.time {
+            old.due_at
+        } else {
+            parsed_ts
+        };
+        let n=self.db.execute("UPDATE tasks SET title=?1,day=?2,clock=?3,due_at=?4,notified=CASE WHEN due_at IS ?4 THEN notified ELSE 0 END,duration_minutes=?5,rev=rev+1 WHERE id=?6 AND rev=?7",params![t,d,c,ts,duration,id,rev])?;
         ensure!(n == 1, "任务已经被修改，请刷新后再试");
         self.one(id)
     }
@@ -189,8 +295,8 @@ impl Store {
     ) -> Result<Task> {
         let tx = self.db.unchecked_transaction()?;
         let n = self.db.execute(
-            "INSERT OR REPLACE INTO ui_undo(slot,task_id,title,day,clock,due_at,done,notified,expected_rev)
-             SELECT 1,id,title,day,clock,due_at,done,notified,rev+1 FROM tasks WHERE id=? AND rev=?",
+            "INSERT OR REPLACE INTO ui_undo(slot,task_id,title,day,clock,due_at,done,notified,expected_rev,duration_minutes)
+             SELECT 1,id,title,day,clock,due_at,done,notified,rev+1,duration_minutes FROM tasks WHERE id=? AND rev=?",
             params![id,rev],
         )?;
         ensure!(n == 1, "任务已更新，请刷新后再试");
@@ -201,6 +307,19 @@ impl Store {
     pub fn edit_from_ui(&self, id: i64, rev: i64, text: &str, clock: &str) -> Result<Task> {
         self.with_ui_undo(id, rev, || {
             self.edit(id, rev, Some(text), None, Some(clock))
+        })
+    }
+    /// Reschedule from the desktop without recreating a task or losing its identity.
+    pub fn edit_on_day_from_ui(
+        &self,
+        id: i64,
+        rev: i64,
+        text: &str,
+        day: &str,
+        clock: &str,
+    ) -> Result<Task> {
+        self.with_ui_undo(id, rev, || {
+            self.edit(id, rev, Some(text), Some(day), Some(clock))
         })
     }
     pub fn complete_from_ui(&self, id: i64, rev: i64, done: bool) -> Result<Task> {
@@ -232,6 +351,7 @@ impl Store {
                          THEN MAX(notified,(SELECT notified FROM ui_undo WHERE slot=1))
                          ELSE (SELECT notified FROM ui_undo WHERE slot=1) END,
              due_at=(SELECT due_at FROM ui_undo WHERE slot=1),
+             duration_minutes=(SELECT duration_minutes FROM ui_undo WHERE slot=1),
              done=(SELECT done FROM ui_undo WHERE slot=1), rev=rev+1 WHERE id=? AND rev=?",
             params![id, rev],
         )?;
@@ -267,6 +387,51 @@ impl Store {
         )?;
         Ok(())
     }
+    /// Bounded date-range tasks for calendar views; a year overview uses summaries.
+    pub fn list_range(&self, first: &str, last: &str) -> Result<Vec<Task>> {
+        let a = parse_date(first)?;
+        let b = parse_date(last)?;
+        ensure!(b >= a && (b - a).num_days() <= 42, "日历明细范围最多 43 天");
+        let mut q = self.db.prepare(&format!(
+            "{SELECT} WHERE day BETWEEN ? AND ? ORDER BY day,done,due_at IS NULL,due_at,id"
+        ))?;
+        let rows = q
+            .query_map(params![first, last], task_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+    /// Read at most two task records per day into the UI, even with thousands
+    /// of archived tasks. Counts and ordering come from the same SQL snapshot.
+    pub fn calendar_summary(
+        &self,
+        first: &str,
+        last: &str,
+        samples: usize,
+    ) -> Result<Vec<CalendarSummary>> {
+        let a = parse_date(first)?;
+        let b = parse_date(last)?;
+        ensure!(b >= a && (b - a).num_days() <= 42, "日历明细范围最多 43 天");
+        ensure!((1..=2).contains(&samples), "日历摘要每日至多两项");
+        let mut q = self.db.prepare(&format!(
+            "SELECT * FROM (SELECT {TASK_FIELDS}, COUNT(*) OVER(PARTITION BY day) AS day_count, ROW_NUMBER() OVER(PARTITION BY day ORDER BY done,due_at IS NULL,due_at,id) AS pos FROM tasks WHERE day BETWEEN ? AND ?) WHERE pos <= ? ORDER BY day,pos",
+        ))?;
+        let mut rows = q.query(params![first, last, samples as i64])?;
+        let mut days: Vec<CalendarSummary> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let t = task_row(row)?;
+            let count: i64 = row.get(8)?;
+            if let Some(last) = days.last_mut().filter(|last| last.date == t.date) {
+                last.samples.push(t);
+            } else {
+                days.push(CalendarSummary {
+                    date: t.date.clone(),
+                    count,
+                    samples: vec![t],
+                });
+            }
+        }
+        Ok(days)
+    }
     pub fn day_counts(&self, first: &str, last: &str) -> Result<Vec<(String, i64)>> {
         let mut q = self
             .db
@@ -290,6 +455,71 @@ pub fn local_stamp(ts: i64) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn calendar_summary_is_bounded_and_matches_full_list() {
+        let db = Store::memory().unwrap();
+        let day = "2026-12-31";
+        let tx = db.db.unchecked_transaction().unwrap();
+        for i in 0..2000 {
+            tx.execute(
+                "INSERT INTO tasks(title,day,done,due_at) VALUES(?,?,?,?)",
+                params![
+                    format!("QA {i}"),
+                    day,
+                    i % 3 == 0,
+                    (i % 4 != 0).then_some(i as i64)
+                ],
+            )
+            .unwrap();
+        }
+        tx.execute(
+            "INSERT INTO tasks(title,day) VALUES('other','2027-01-01')",
+            [],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        let full = db.list(day).unwrap();
+        for n in 1..=2 {
+            let days = db.calendar_summary(day, "2027-01-01", n).unwrap();
+            assert_eq!(days.len(), 2);
+            assert_eq!(days[0].count, 2000);
+            assert_eq!(
+                days[0].samples.iter().map(|t| t.id).collect::<Vec<_>>(),
+                full.iter().take(n).map(|t| t.id).collect::<Vec<_>>()
+            );
+            assert_eq!(days[1].count, 1);
+            assert_eq!(days[1].samples.len(), 1);
+        }
+        assert!(db.calendar_summary(day, "2027-03-01", 2).is_err());
+    }
+    #[test]
+    fn reopen_does_not_write_or_wait_for_another_writer() {
+        let dir = std::env::temp_dir().join(format!(
+            "dorelay-schema-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("fixture.sqlite3");
+        {
+            let observer = Store::open(&path).unwrap();
+            let version = observer.change_version().unwrap();
+            let writer = Store::open(&path).unwrap();
+            assert_eq!(observer.change_version().unwrap(), version);
+            let tx = rusqlite::Transaction::new_unchecked(
+                &writer.db,
+                rusqlite::TransactionBehavior::Immediate,
+            )
+            .unwrap();
+            let opened = Store::open(&path).unwrap();
+            assert!(opened.list("2026-12-31").unwrap().is_empty());
+            tx.rollback().unwrap();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     #[test]
     fn shared_lifecycle() {
         let db = Store::memory().unwrap();
@@ -345,6 +575,82 @@ mod tests {
         assert_eq!(db.one(edited.id).unwrap().time, None);
     }
     #[test]
+    fn cross_day_edit_is_revision_safe_and_undoable() {
+        let db = Store::memory().unwrap();
+        let t = db.add("plan", "2026-12-31", Some("09:00")).unwrap();
+        let edited = db
+            .edit_on_day_from_ui(t.id, t.revision, "plan", "2027-01-01", "10:30")
+            .unwrap();
+        assert_eq!(edited.id, t.id);
+        assert_eq!(edited.date, "2027-01-01");
+        assert!(db.list("2026-12-31").unwrap().is_empty());
+        assert_eq!(db.list("2027-01-01").unwrap().len(), 1);
+        assert!(db
+            .edit_on_day_from_ui(t.id, t.revision, "stale", "2027-01-03", "")
+            .is_err());
+        assert!(db
+            .edit_on_day_from_ui(t.id, edited.revision, "bad", "2027-02-30", "")
+            .is_err());
+        let original = db.undo_ui().unwrap();
+        assert_eq!(original.date, t.date);
+        assert_eq!(original.time, t.time);
+        assert_eq!(original.due_at, t.due_at);
+        assert!(db.list("2027-01-01").unwrap().is_empty());
+    }
+    #[test]
+    fn renaming_snoozed_task_preserves_precise_time_and_acknowledgment() {
+        let db = Store::memory().unwrap();
+        let t = db.add("plan", "2026-12-31", Some("09:00")).unwrap();
+        // Model an existing snooze that ends 27 seconds into a minute.
+        let exact = t.due_at.unwrap() + 27;
+        db.db
+            .execute(
+                "UPDATE tasks SET due_at=?,notified=1 WHERE id=?",
+                params![exact, t.id],
+            )
+            .unwrap();
+        let edited = db
+            .edit(t.id, t.revision, Some("renamed"), None, None)
+            .unwrap();
+        assert_eq!(edited.due_at, Some(exact));
+        assert_eq!(db.next_due().unwrap(), None);
+        let moved = db
+            .edit(edited.id, edited.revision, None, Some("2027-01-01"), None)
+            .unwrap();
+        assert_ne!(moved.due_at, Some(exact));
+        assert_eq!(db.next_due().unwrap(), moved.due_at);
+    }
+    #[test]
+    fn intervals_preserve_start_reminder_and_undo() {
+        let db = Store::memory().unwrap();
+        let t = db.add("work", "2026-12-31", Some("09:00–10:30")).unwrap();
+        assert_eq!(t.time.as_deref(), Some("09:00"));
+        assert_eq!(t.duration_minutes, Some(90));
+        assert_eq!(t.time_label(), "09:00–10:30");
+        let edited = db
+            .edit(t.id, t.revision, Some("rename"), None, None)
+            .unwrap();
+        assert_eq!(edited.duration_minutes, Some(90));
+        let moved = db
+            .edit_on_day_from_ui(
+                edited.id,
+                edited.revision,
+                "night",
+                "2027-01-01",
+                "23:00-01:00",
+            )
+            .unwrap();
+        assert_eq!(moved.time_label(), "23:00–次日01:00");
+        let restored = db.undo_ui().unwrap();
+        assert_eq!(restored.time_label(), "09:00–10:30");
+        let cleared = db
+            .edit(restored.id, restored.revision, None, None, Some(""))
+            .unwrap();
+        assert_eq!(cleared.duration_minutes, None);
+        assert!(db.add("bad", "2027-01-01", Some("09:00-09:00")).is_err());
+        assert_eq!(db.list_range("2026-12-30", "2027-01-02").unwrap().len(), 1);
+    }
+    #[test]
     fn validates() {
         let db = Store::memory().unwrap();
         for (d, t) in [
@@ -368,6 +674,8 @@ mod tests {
         assert!(!db.one(t.id).unwrap().done);
     }
 }
+mod settings;
+pub use settings::Preferences;
 mod focus;
 pub mod signal;
 pub use focus::{BatchItem, FocusOverview, FocusPin, TaskAdjustment};

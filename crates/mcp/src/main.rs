@@ -16,7 +16,7 @@ const RULES:&[&str]=&[
     "Use computer local YYYY-MM-DD and 24-hour HH:MM; no time means no timed reminder, not a duration.",
     "Read only requested dates. Inspect all relevant pages before proposing changes.",
     "Only write within explicit user authorization; preview or connection is not authorization.",
-    "Keep completed and user-fixed commitments unchanged unless explicitly directed. There is no database lock flag or duration field.",
+    "Keep completed and user-fixed commitments unchanged unless explicitly directed. There is no database lock flag. A task may have duration_minutes; a time interval is stored with the start time.",
     "Avoid past start times for today's plan and overlapping known commitments. Ask about missing durations/deadlines.",
     "Use current task/focus revisions; do not overwrite a manual pin without authorization. Re-read after conflicts and verify persisted results.",
     "Batch creations are idempotent with matching request_id and payload; batch adjustments are atomic and stale retries must re-read.",
@@ -64,7 +64,7 @@ struct AdjustmentEntry {
     revision: i64,
     title: Option<String>,
     date: Option<String>,
-    /// Local HH:MM, empty string clears reminder; omitted retains existing time.
+    /// Local HH:MM or HH:MM-HH:MM; empty clears schedule, omitted retains interval.
     time: Option<String>,
 }
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -83,7 +83,7 @@ struct Add {
     title: String,
     /// Local date YYYY-MM-DD; defaults to today.
     date: Option<String>,
-    /// Optional local reminder time HH:MM (24-hour).
+    /// Optional HH:MM start or HH:MM-HH:MM interval (24-hour); earlier end means next day.
     time: Option<String>,
 }
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -93,7 +93,7 @@ struct Edit {
     revision: i64,
     title: Option<String>,
     date: Option<String>,
-    /// Omit to keep previous time or pass empty string to remove reminder.
+    /// HH:MM or HH:MM-HH:MM. Omit to keep the interval, empty clears it.
     time: Option<String>,
 }
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -119,7 +119,7 @@ struct BatchEntry {
 struct Batch {
     /// One local date for all items; defaults to today.
     date: Option<String>,
-    /// 1–100 entries: titles and optional HH:MM reminders. Validation is atomic.
+    /// 1–100 entries: titles and optional HH:MM or HH:MM-HH:MM intervals. Validation is atomic.
     tasks: Vec<BatchEntry>,
     /// Optional unique idempotency key. Same key and payload return existing task IDs.
     request_id: Option<String>,
@@ -175,7 +175,7 @@ impl DoRelay {
         output(self.read(|db| db.list(&p.date.unwrap_or_else(today))))
     }
     #[tool(
-        description = "Write one new task, only if authorized by the user. Use local HH:MM or omit time for no reminder; prefer add_tasks_batch for several. Read back after writing.",
+        description = "Write one new task, only if authorized by the user. Use local HH:MM or HH:MM-HH:MM, or omit time for no reminder; prefer add_tasks_batch for several. Read back after writing.",
         annotations(read_only_hint = false, open_world_hint = false)
     )]
     fn add_task(&self, Parameters(p): Parameters<Add>) -> Result<CallToolResult, ErrorData> {

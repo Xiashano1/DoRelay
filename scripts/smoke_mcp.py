@@ -55,7 +55,19 @@ with tempfile.TemporaryDirectory(prefix="dorelay-mcp-") as tmp:
         clear=call("clear_focus_task",{"date":today,"focus_revision":pinned["focus_revision"]});assert clear["pin"] is None
         tomorrow=(dt.date.today()+dt.timedelta(days=1)).isoformat();future=call("add_task",{"date":tomorrow,"title":"tomorrow","time":"09:00"})
         future_view=call("get_next_task",{"date":tomorrow});assert future_view["current"] is None and future_view["next"]["id"]==future["id"]
-        print("PASS: 12 MCP schemas (legacy 9 unchanged), original CRUD, atomic batch rejection, idempotent retry, focus source and conflict handling, completed pin ignored, future date not current")
+        block=call("add_task",{"title":"interval","date":day,"time":"09:00-10:30"})
+        assert block["time"]=="09:00" and block["duration_minutes"]==90
+        renamed=call("update_task",{"id":block["id"],"revision":block["revision"],"title":"interval rename"})
+        assert renamed["duration_minutes"]==90
+        overnight=call("update_task",{"id":block["id"],"revision":renamed["revision"],"time":"23:00-01:00"})
+        assert overnight["time"]=="23:00" and overnight["duration_minutes"]==120
+        req={"date":day,"tasks":[{"title":"interval batch","time":"13:00-14:15"}],"request_id":"block"}
+        block_batch=call("add_tasks_batch",req)
+        assert block_batch[0]["duration_minutes"]==75
+        assert call("add_tasks_batch",req)[0]["id"]==block_batch[0]["id"]
+        call("add_tasks_batch",{**req,"tasks":[{"title":"interval batch","time":"13:00-14:30"}]},ok=False)
+        assert any(t.get("duration_minutes")==120 for t in call("get_planning_context",{"date":day})["tasks"])
+        print("PASS: 12 MCP tools, original CRUD, atomic/idempotent batches, focus, interval create/edit/readback and retry")
     finally:
         proc.stdin.close()
         try:proc.wait(timeout=5)

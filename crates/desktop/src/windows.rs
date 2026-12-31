@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Small Win32 message pump: no Slint window, renderer or font cache in the idle host.
-use crate::{DayWindow, ReminderWindow};
+use crate::{DayWindow, Design, ReminderWindow};
 use anyhow::{ensure, Context, Result};
 use chrono::Local;
 use dorelay_core::{db_path, Store};
@@ -109,9 +109,9 @@ fn tray(tid: u32) -> Result<TrayIcon> {
             p.extend_from_slice(if clear {
                 &[0, 0, 0, 0]
             } else if mark {
-                &[223, 238, 190, 255]
+                &[239, 244, 255, 255]
             } else {
-                &[37, 77, 64, 255]
+                &[82, 101, 179, 255]
             })
         }
     }
@@ -348,6 +348,17 @@ pub fn reminder(id: i64, rev: i64) -> Result<()> {
         return Ok(());
     }
     let w = ReminderWindow::new()?;
+    let prefs = db.preferences()?;
+    w.global::<Design>().set_dark(prefs.dark);
+    w.global::<Design>()
+        .set_reduced_motion(prefs.reduced_motion);
+    let c = crate::theme::colors(prefs.accent_rgb, prefs.dark);
+    w.global::<Design>().set_accent(c.accent);
+    w.global::<Design>().set_button_fill(c.accent);
+    w.global::<Design>().set_accent_ink(c.ink);
+    w.global::<Design>().set_accent_soft(c.soft);
+    w.global::<Design>().set_active_border(c.border);
+    w.set_snooze_label(format!("推迟 {} 分钟", prefs.snooze_minutes).into());
     w.set_title_text(t.title.clone().into());
     w.set_when_text(
         format!(
@@ -363,7 +374,7 @@ pub fn reminder(id: i64, rev: i64) -> Result<()> {
         move || {
             let res = match kind {
                 0 => db.complete(id, rev, true).map(|_| ()),
-                1 => db.snooze(id, rev, 10).map(|_| ()),
+                1 => db.snooze(id, rev, prefs.snooze_minutes).map(|_| ()),
                 _ => db.acknowledge(id, rev),
             };
             if let Err(e) = res {

@@ -8,10 +8,11 @@ DoRelay gives you one place to see what to do now, what comes next, and when to 
 
 ## What it does
 
-- See today's main task and the next actionable or upcoming task at a glance.
-- Add, edit, complete, postpone, or choose a daily priority.
+- See today's tasks and current priority, with untimed, point-time and interval schedules. The currently actionable task is highlighted inline; navigate week, month and year calendars and click a date to edit the day.
+- Add, edit, move tasks between dates, complete, postpone, or choose a daily priority. Editing a task keeps its identity and supports undo.
 - Press **Ctrl + Alt + Space** or click the tray icon to show/hide the dashboard.
-- Receive local reminders; complete, snooze for ten minutes, or dismiss without marking a task done.
+- Receive local reminders; complete, snooze for the configured duration (5, 10, 15 or 30 minutes), or dismiss without marking a task done.
+- Use the local Settings page for light/dark appearance, custom accent color (presets, hex and RGB), reduced motion, completed-task visibility, and default snooze duration; preferences save immediately and stay on the device. The neutral workspace and subtly tinted sidebar are native surfaces, not live desktop blur.
 - Use a native Rust + Slint UI, a small Windows background host, and SQLite.
 - Connect compatible AI clients through twelve stdio MCP tools, including agent onboarding, two planning prompts, and atomic batch creation/adjustments.
 - Persist task revisions and detect stale updates; no external account, telemetry, or AI API key is needed by DoRelay itself.
@@ -32,9 +33,9 @@ The build script runs core tests and a native GUI self-check, then creates `dist
 
 Alternatively, run `cargo build --locked --release --workspace` and find the executables in `target/release/`.
 
-Double-click `dorelay.exe`. No installation or automatic startup is performed. Closing or hiding the dashboard releases its UI process while the tray host continues to manage reminders; choose **Exit** to stop them. A second launch shows the current instance. If the global shortcut is already in use, use the tray icon.
+Double-click `dorelay.exe`. The frameless workspace has integrated minimize, maximize/restore and close buttons. Closing the panel hides it to the tray rather than stopping reminders. No installation or automatic startup is performed. Closing or hiding the dashboard releases its UI process while the tray host continues to manage reminders; choose **Exit DoRelay** from the system tray menu to stop them. A second launch shows the current instance. If the global shortcut is already in use, use the tray icon.
 
-Software rendering is the default to avoid unnecessarily waking a discrete GPU. After exiting the active tray host, you can start `dorelay.exe --gpu` to try the optional native FemtoVG/OpenGL renderer, or `dorelay.exe --software` to explicitly use software rendering. Neither uses a WebView.
+Software rendering is the default to avoid unnecessarily waking a discrete GPU. After exiting the active tray host, you can start `dorelay.exe --gpu` to try the optional native FemtoVG/OpenGL renderer, or `dorelay.exe --software` to explicitly use software rendering. Neither uses a WebView. The background host waits for Windows events and reminder deadlines; closing the panel releases the native rendering process. An open panel skips unchanged refresh ticks and duplicate IPC notifications, while week/month calendars read bounded task samples with exact counts rather than copying all archived tasks into UI memory.
 
 ## AI integration (MCP)
 
@@ -79,7 +80,7 @@ The server advertises short initialization instructions, a read-only planning co
 
 A current task is an unfinished task on **today's local date** whose scheduled time has arrived, or that has no scheduled time. A valid ready priority wins; otherwise ready timed tasks are ordered by time then ID, followed by untimed tasks in insertion order. A future priority never makes the task current prematurely.
 
-DoRelay uses YYYY-MM-DD dates and 24-hour HH:MM start/reminder times. It does not store durations or a separate lock flag. AI clients should respect existing appointments, fixed tasks, and user authorization. Revision conflicts reject stale writes, and batch adjustment is all-or-nothing. Creation and adjustment batches are separate transactions. Read-only context is bounded to one explicitly requested date and at most 100 list results per page.
+DoRelay uses YYYY-MM-DD dates and 24-hour HH:MM start/reminder times. A task can also have an optional HH:MM-HH:MM interval, returned as duration_minutes with the start time; there is no separate lock flag. AI clients should respect existing appointments, fixed tasks, and user authorization. Revision conflicts reject stale writes, and batch adjustment is all-or-nothing. Creation and adjustment batches are separate transactions. Read-only context is bounded to one explicitly requested date and at most 100 list results per page.
 
 Example user requests:
 
@@ -102,7 +103,7 @@ DoRelay itself makes no network calls, sends no telemetry and needs no login. A 
 The workspace separates its reusable Rust core, independent MCP server, and native desktop UI. Keep Cargo.lock and the core/MCP interface changes in source control; exclude generated executables, local build caches, temporary QA data and personal databases.
 
 ```powershell
-cargo test --locked --release -p dorelay-core
+cargo test --locked --release --workspace
 cargo build --locked --release --workspace
 python scripts/smoke_mcp.py dist/v0.1.0/dorelay-mcp.exe
 python scripts/agent_onboarding.py dist/v0.1.0/dorelay-mcp.exe
@@ -123,8 +124,8 @@ The desktop application and the combined desktop distribution are **GPL-3.0-only
 **DoRelay 是一款面向人和 AI 的本地原生待办与主线规划工具。** 它希望把“我现在应该做什么、下一件事是什么、几点要开始”变成一个随时可唤出的轻量面板。
 
 - 不使用 WebView，Windows 托盘后台，按 Ctrl + Alt + 空格显示或收起。
-- 到点自动弹出提醒，可完成、推迟 10 分钟或仅确认提醒。
-- 可以手动指定当天主线，AI 指定会明确标记来源；未到时间的未来任务不会被误标为现在该做。
+- 到点自动弹出提醒，可完成、按设置推迟或仅确认提醒。
+- 可以手动指定当天主线，当前任务在列表中高亮；MCP 上下文保留主线来源，未到时间的未来任务不会被提前高亮。
 - 提供标准 MCP 工具、初始化指引、可读取的 Agent Skill 与规划提示。授权的 AI 可先读今天上下文、原子批量新增/调整任务，并确认实际保存状态。
 - 本地 SQLite 存储，不需要订阅、云端账户或 API Key；MCP 客户端自身的模型调用仍取决于它的配置。
 - 首次公开源码预览是 v0.1.0，而不是之前内部迭代的计数。构建方式、MCP 配置与许可证见上文。

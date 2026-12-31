@@ -108,11 +108,22 @@ impl Store {
         let prepared = items
             .iter()
             .map(|item| {
-                let (clock, ts) = due(day, item.time.as_deref())?;
-                Ok((title(&item.title)?.to_owned(), clock, ts))
+                let (clock, ts, duration) = schedule(day, item.time.as_deref())?;
+                Ok((title(&item.title)?.to_owned(), clock, ts, duration))
             })
             .collect::<Result<Vec<_>>>()?;
-        let payload = serde_json::to_string(&(day, &prepared))?;
+        // Preserve existing retry payloads for pre-interval callers.
+        let payload = if prepared.iter().all(|p| p.3.is_none()) {
+            serde_json::to_string(&(
+                day,
+                prepared
+                    .iter()
+                    .map(|p| (&p.0, &p.1, p.2))
+                    .collect::<Vec<_>>(),
+            ))?
+        } else {
+            serde_json::to_string(&(day, &prepared))?
+        };
         let tx = self.db.unchecked_transaction()?;
         if let Some(key) = request_id {
             let old: Option<(String, String)> = self
@@ -135,10 +146,10 @@ impl Store {
             }
         }
         let mut tasks = Vec::with_capacity(prepared.len());
-        for (text, clock, ts) in &prepared {
+        for (text, clock, ts, duration) in &prepared {
             self.db.execute(
-                "INSERT INTO tasks(title,day,clock,due_at) VALUES(?,?,?,?)",
-                params![text, day, clock, ts],
+                "INSERT INTO tasks(title,day,clock,due_at,duration_minutes) VALUES(?,?,?,?,?)",
+                params![text, day, clock, ts, duration],
             )?;
             tasks.push(self.one(self.db.last_insert_rowid())?);
         }
@@ -206,6 +217,18 @@ impl Store {
     /// Selection is deterministic: ready scheduled tasks by due_at, then untimed
     /// tasks by insertion id, unless the valid daily pin is itself ready.
     fn focus_at(&self, day: &str, ts: i64) -> Result<FocusOverview> {
+        let tasks = self.list(day)?;
+        self.focus_for_tasks(day, ts, &tasks)
+    }
+    /// A consistent task list and focus decision, sharing one read snapshot.
+    pub fn daily_snapshot(&self, day: &str) -> Result<(Vec<Task>, FocusOverview)> {
+        let tx = self.db.unchecked_transaction()?;
+        let tasks = self.list(day)?;
+        let focus = self.focus_for_tasks(day, Local::now().timestamp(), &tasks)?;
+        tx.commit()?;
+        Ok((tasks, focus))
+    }
+    fn focus_for_tasks(&self, day: &str, ts: i64, all: &[Task]) -> Result<FocusOverview> {
         let d = parse_date(day)?;
         let now = DateTime::from_timestamp(ts, 0)
             .context("无效时刻")?
@@ -217,14 +240,10 @@ impl Store {
         } else {
             "today"
         };
-        let tasks = self
-            .list(day)?
-            .into_iter()
-            .filter(|t| !t.done)
-            .collect::<Vec<_>>();
+        let tasks = all.iter().filter(|t| !t.done);
         let (pin_id, pin_source, focus_revision) = self.pin_row(day)?;
         let pin = tasks
-            .iter()
+            .clone()
             .find(|t| Some(t.id) == pin_id)
             .map(|t| FocusPin {
                 task: t.clone(),
@@ -232,14 +251,14 @@ impl Store {
             });
         let available = |t: &Task| t.due_at.is_none_or(|due| due <= ts);
         let upcoming = tasks
-            .iter()
+            .clone()
             .find(|t| t.due_at.is_some_and(|due| due > ts))
             .cloned();
         let current = if context == "today" {
             pin.as_ref()
                 .map(|p| &p.task)
                 .filter(|t| available(t))
-                .or_else(|| tasks.iter().find(|t| available(t)))
+                .or_else(|| tasks.clone().find(|t| available(t)))
                 .cloned()
         } else {
             None
@@ -257,7 +276,7 @@ impl Store {
         };
         let (next, next_kind) = if context == "today" {
             if let Some(t) = tasks
-                .iter()
+                .clone()
                 .find(|t| available(t) && current.as_ref().is_none_or(|c| c.id != t.id))
             {
                 (Some(t.clone()), "ready")
@@ -270,7 +289,7 @@ impl Store {
             (
                 pin.as_ref()
                     .map(|p| p.task.clone())
-                    .or_else(|| tasks.first().cloned()),
+                    .or_else(|| tasks.clone().next().cloned()),
                 if context == "future" {
                     "planned"
                 } else {

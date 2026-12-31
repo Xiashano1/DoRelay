@@ -991,45 +991,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
-name = "dorelay"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "dorelay-core",
- "slint",
- "slint-build",
- "tray-icon",
- "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "dorelay-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "rusqlite",
- "serde",
- "serde_json",
- "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "dorelay-mcp"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "dorelay-core",
- "rmcp",
- "serde",
- "serde_json",
- "tokio",
- "windows-sys 0.59.0",
-]
-
-[[package]]
 name = "derive_more"
 version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1118,6 +1079,45 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
  "libloading 0.8.9",
+]
+
+[[package]]
+name = "dorelay"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dorelay-core",
+ "slint",
+ "slint-build",
+ "tray-icon",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "dorelay-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "dorelay-mcp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dorelay-core",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "tokio",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4585,6 +4585,7 @@ checksum = "f467a64a49620e41807016dc1d519ba0ebb9d1322f734853059f93b8c3f3d2bd"
 dependencies = [
  "const-field-offset",
  "i-slint-backend-selector",
+ "i-slint-backend-winit",
  "i-slint-core",
  "i-slint-core-macros",
  "i-slint-renderer-femtovg",
