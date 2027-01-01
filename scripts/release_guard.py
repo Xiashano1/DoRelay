@@ -76,18 +76,81 @@ def public_svg_names():
     return b""
 
 
+PUBLIC_FLAG_RUNS = (b"task"+b"--preview-settings"+b"--preview-wide"+b"--preview-live",
+                    b"task"+b"--preview-settings-scroll-probe"+b"--preview-note-wheel")
+
+
 def public_linker_literal(name, payload, match):
     """Only the complete CLI flag sequence or verified SVG table bytes in the desktop EXE."""
     if name != "dorelay.exe" or match.start() < 2 or not match.group().startswith(b"sk-"):
         return False
     word = payload[match.start()-2:match.end()]
-    flags = (b"task"+b"--preview-settings"+b"--preview-wide"+b"--preview-live",
-             b"task"+b"--preview-settings-scroll-probe"+b"--preview-note-wheel")
-    if word in flags:
+    if word in PUBLIC_FLAG_RUNS:
         return True
     if not word.startswith(b"mask-border-source") or not 64 <= len(word) <= 8192:
         return False
     return public_svg_names().startswith(word)
+
+
+def nul_separated_public_tail(name, raw, joined, match):
+    """Prove the old NUL-stripping scan joined a known entire C string to unrelated bytes."""
+    if name != "dorelay.exe" or match.start() < 2 or not match.group().startswith(b"sk-"):
+        return False
+    word_start = match.start() - 2
+    word = joined[word_start:match.end()]
+    heads = PUBLIC_FLAG_RUNS
+    if word.startswith(b"mask-border-source"):
+        svg = public_svg_names()
+        if svg:
+            heads = (svg,)
+    for head in heads:
+        # Never excuse an unknown token, or more than a few linker padding/suffix bytes.
+        if not word.startswith(head) or not 1 <= len(word) - len(head) <= 16:
+            continue
+        needle = head + bytes(1)
+        start = raw.find(needle)
+        while start >= 0:
+            # The proof must identify this particular match, not a similar string elsewhere.
+            if start - raw.count(bytes(1), 0, start) == word_start:
+                return True
+            start = raw.find(needle, start + 1)
+    return False
+
+
+def encoded_payloads(data):
+    yield "ASCII", data
+    if bytes(1) in data:
+        # Scan real UTF-16 code units without silently deleting unrelated binary bytes.
+        for m in re.finditer(rb"(?:[ -~]\x00){6,}", data):
+            yield "UTF16LE", m.group()[::2]
+        for m in re.finditer(rb"(?:\x00[ -~]){6,}", data):
+            yield "UTF16BE", m.group()[1::2]
+        # Keep the previous conservative heuristic too, with narrowly proven false positives.
+        yield "NUL-joined", data.replace(bytes(1), b"")
+
+
+def inspect_encodings(name, data):
+    verified_joins = 0
+    for encoding, payload in encoded_payloads(data):
+        for pat in TOKENS:
+            for match in re.finditer(pat, payload):
+                if public_linker_literal(name, payload, match):
+                    continue
+                if encoding == "NUL-joined" and nul_separated_public_tail(name, data, payload, match):
+                    verified_joins += 1
+                    continue
+                # Only classification, length and fingerprint are logged. Never include match bytes.
+                fingerprint = hashlib.sha256(match.group()).hexdigest()[:12]
+                pos = match.start()
+                family = "sk" if match.group().startswith(b"sk-") else "other"
+                prefix = payload[max(0,pos-2):pos]
+                context = {b"ta":"task",b"ma":"mask"}.get(prefix,"other")
+                fail(f"possible credential {fingerprint} {encoding}/{family}/{context}/{len(match.group())}", name)
+        for m in re.finditer(rb"(?i)\b[A-Z]:[/\\]+Users[/\\]+([\w.-]+)[/\\]+", payload):
+            if m.group(1).decode("ascii","ignore").casefold() not in GENERIC_PROFILES:
+                fail("user profile path",name)
+    if verified_joins:
+        print(f"PASS: {name}: {verified_joins} linker-only matches proven NUL-separated from complete public literals.")
 
 
 def privacy(name, data):
@@ -100,16 +163,7 @@ def privacy(name, data):
         for variant in {value, value.replace("\\", "/"), value.replace("\\", "\\\\")}:
             if len(variant) > 4 and any(variant.lower().encode(enc) in plain for enc in ("utf-8", "utf-16-le")):
                 fail("private machine path",name)
-    for payload in (data, data.replace(b"\x00", b"") if b"\x00" in data else b""):
-        for pat in TOKENS:
-            for match in re.finditer(pat, payload):
-                if not public_linker_literal(name, payload, match):
-                    # A short digest identifies a recurring false positive without logging its content.
-                    fingerprint = hashlib.sha256(match.group()).hexdigest()[:12]
-                    fail("possible credential " + fingerprint, name)
-        for m in re.finditer(rb"(?i)\b[A-Z]:[/\\]+Users[/\\]+([\w.-]+)[/\\]+", payload):
-            if m.group(1).decode("ascii","ignore").casefold() not in GENERIC_PROFILES:
-                fail("user profile path",name)
+    inspect_encodings(name, data)
 
 
 def png(name, data):

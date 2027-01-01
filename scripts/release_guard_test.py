@@ -35,6 +35,22 @@ class GuardTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "credential"):
                 guard.privacy(exe, svg)
 
+    def test_real_encodings_and_exact_nul_boundaries(self):
+        exe = "dorelay.exe"
+        public = guard.PUBLIC_FLAG_RUNS[1]
+        secret = b"sk-" + b"abCD12_" * 7
+        for encoding in ("ascii", "utf-16le", "utf-16be"):
+            raw = ("test " + secret.decode()).encode(encoding)
+            with self.assertRaisesRegex(SystemExit, "credential"):
+                guard.privacy(exe, b"z" + raw)
+        for raw in (public+b"x", public+bytes(1)+b"x"*17, secret[:23]+bytes(1)+secret[23:],
+                    public+bytes(1)+b"xy"+b" noise "+secret, public+bytes(1)+b"xy "+public+b"xy"):
+            with self.assertRaisesRegex(SystemExit,"credential"):
+                guard.privacy(exe, raw)
+        with contextlib.redirect_stdout(io.StringIO()):
+            guard.privacy(exe, b"prefix "+public+bytes(3)+b"x"+bytes(1)+b"y.")
+        self.assertIn(("UTF16BE",b"example"),list(guard.encoded_payloads("example".encode("utf-16be"))))
+
     def test_distribution(self):
         import base64
         import zipfile
