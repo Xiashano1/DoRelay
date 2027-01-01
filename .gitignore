@@ -15,3 +15,16 @@ __pycache__/
 *.sqlite-*
 .env
 .env.*
+# Local captures, backups, signing keys and publish credentials
+/backups/
+/artifacts/
+/release-private/
+*.sqlite3.bak*
+*.sqlite.bak*
+*.db.bak*
+*.dmp
+*.pfx
+*.p12
+*.pem
+*.key
+*.token

@@ -18,9 +18,9 @@ version=re.search(r'^version\s*=\s*"([^"]+)"',(root/'Cargo.toml').read_text('utf
 assert re.fullmatch(r'\d+\.\d+\.\d+',version)
 prefix=f'DoRelay-v{version}'
 out=root/'dist'/f'packages-v{version}'
-work=root/'dist'/f'package-work-v{version}'
+work=root/'test-out'/f'installer-stage-v{version}'
 if out.exists() or work.exists():raise SystemExit('Use fresh package directories; existing outputs are not overwritten.')
-out.mkdir();work.mkdir()
+out.mkdir();work.mkdir(parents=True)
 payload=work/'payload';payload.mkdir()
 # No directory-wide copying from a developer profile; every shipped path is explicit.
 files={'dorelay.exe':build/'dorelay.exe','dorelay-mcp.exe':build/'dorelay-mcp.exe',
@@ -30,7 +30,8 @@ for name in ('README.md','README.zh-CN.md','MCP-QUICKSTART.md','LICENSE','LICENS
              'docs/MCP.md','docs/MCP.zh-CN.md','docs/BUILD.md',
              'skills/dorelay-planner/SKILL.md'):
     files[name]=root/name
-for name in ('today','dark','week','month','year','settings'):
+files[f'docs/RELEASE-v{version}.md']=root/f'docs/RELEASE-v{version}.md'
+for name in ('settings','lists','habits','habits-zh','drawer-en','drawer-zh'):
     files[f'docs/images/{name}.png']=root/f'docs/images/{name}.png'
 assert 'Unresolved notices: 0' in (build/'THIRD_PARTY_NOTICES.txt').read_text('utf-8'), 'Resolve missing dependency notices before packaging.'
 for rel,source in files.items():
@@ -61,9 +62,9 @@ def elem(parent,tag,**attr):return ET.SubElement(parent,f'{{{ns}}}{tag}',attr)
 def guid(name):return str(uuid.uuid5(uuid.NAMESPACE_URL,'https://github.com/Xiashano1/DoRelay/msi/'+name)).upper()
 def stable_id(prefix,name):return prefix+hashlib.sha256(name.encode()).hexdigest()[:20]
 doc=ET.Element(f'{{{ns}}}Wix')
-product=elem(doc,'Product',Id='*',Name='DoRelay',Language='1033',Version=version,Manufacturer='DoRelay contributors',UpgradeCode=guid('upgrade'))
-elem(product,'Package',InstallerVersion='500',Compressed='yes',InstallScope='perUser',InstallPrivileges='limited',Description='DoRelay native desktop planner and MCP server')
-elem(product,'MajorUpgrade',DowngradeErrorMessage='A newer version of DoRelay is already installed.')
+product=elem(doc,'Product',Id='*',Name='DoRelay',Language='2052',Codepage='936',Version=version,Manufacturer='DoRelay contributors',UpgradeCode=guid('upgrade'))
+elem(product,'Package',InstallerVersion='500',Compressed='yes',InstallScope='perUser',InstallPrivileges='limited',SummaryCodepage='936',Description='DoRelay native desktop planner and MCP server')
+elem(product,'MajorUpgrade',Schedule='afterInstallInitialize',DowngradeErrorMessage='已安装更高版本的 DoRelay。')
 elem(product,'MediaTemplate',EmbedCab='yes')
 elem(product,'Property',Id='ARPURLINFOABOUT',Value='https://github.com/Xiashano1/DoRelay')
 elem(product,'Property',Id='ARPHELPLINK',Value='https://github.com/Xiashano1/DoRelay/issues')
@@ -106,7 +107,8 @@ components.append('AppShortcut')
 feature=elem(product,'Feature',Id='MainFeature',Title='DoRelay',Level='1')
 for cid in components:elem(feature,'ComponentRef',Id=cid)
 # Use a regular MSI user interface with the GPL license displayed.
-elem(product,'UIRef',Id='WixUI_Minimal')
+from installer_wizard import configure
+configure(product, elem, guid, install, td, feature, c, payload/'dorelay.exe')
 license_rtf=work/'license.rtf'
 lic=(root/'LICENSES/GPL-3.0-only.txt').read_text('utf-8')
 lic=lic.replace('\\','\\\\').replace('{','\\{').replace('}','\\}').replace('\n','\\par\n')
@@ -116,8 +118,8 @@ wxs=work/'DoRelay.wxs';ET.indent(doc);ET.ElementTree(doc).write(wxs,encoding='ut
 obj=work/'DoRelay.wixobj';installer=out/f'{prefix}-windows-x64.msi'
 def run(args):subprocess.run([str(x) for x in args],check=True,cwd=root)
 run([wix/'candle.exe','-nologo','-arch','x64','-out',obj,wxs])
-# No custom actions, network downloads or launch-at-install.
-run([wix/'light.exe','-nologo','-ext',wix/'WixUIExtension.dll','-pdbout',work/'DoRelay.wixpdb','-out',installer,obj])
+# Native MSI wizard and WiX path validation; no application launch or downloads.
+run([wix/'light.exe','-nologo','-cultures:zh-CN','-ext',wix/'WixUIExtension.dll','-pdbout',work/'DoRelay.wixpdb','-out',installer,obj])
 # Verify MSI payload via administrative extraction, not by installing it on a developer's computer.
 if not opts.skip_msi_extraction:
     dest=work/'msi-extracted';dest.mkdir()

@@ -11,7 +11,9 @@ The AI client launches it as a subprocess, communicating on stdin/stdout. Do not
 Find the absolute executable path. A default MSI installation uses `%LOCALAPPDATA%\Programs\DoRelay\dorelay-mcp.exe`; for a portable folder choose its real location. In PowerShell:
 
 ```powershell
-$mcp = Join-Path $env:LOCALAPPDATA 'Programs\DoRelay\dorelay-mcp.exe'
+$dir = Get-ItemPropertyValue 'HKCU:\Software\DoRelay\Installer' InstallDir -ErrorAction SilentlyContinue
+if (-not $dir) { $dir = Join-Path $env:LOCALAPPDATA 'Programs\DoRelay' }
+$mcp = Join-Path $dir 'dorelay-mcp.exe'
 Test-Path $mcp
 # or: $mcp = 'C:\Tools\DoRelay\dorelay-mcp.exe'
 ```
@@ -67,7 +69,7 @@ The client may use a different settings location or wrapper key. Consult its own
 
 ### A copyable request for your AI
 
-> Please set up DoRelay from https://github.com/Xiashano1/DoRelay/releases on this Windows x64 computer. Download the official portable ZIP, verify it against SHA256SUMS.txt, and extract it into a folder I choose. Do not bypass security warnings or overwrite existing settings. Locate dorelay-mcp.exe and show me the exact configuration for this client's local stdio MCP support. After I approve that configuration, connect it and confirm the 12 discovered tools. First call get_planning_context read-only; do not create or modify tasks without my permission.
+> Please set up DoRelay from https://github.com/Xiashano1/DoRelay/releases on this Windows x64 computer. Download the official portable ZIP, verify it against SHA256SUMS.txt, and extract it into a folder I choose. Do not bypass security warnings or overwrite existing settings. Locate dorelay-mcp.exe and show me the exact configuration for this client's local stdio MCP support. After I approve that configuration, connect it and list the tools supported by the installed version. First call get_planning_context read-only; do not create or modify tasks without my permission.
 
 ## 3. Verify and begin
 
@@ -104,3 +106,20 @@ Read fresh revisions before changing a task. A future timed task is not current 
 - **AI and UI show different tasks:** start them under the same Windows user or configure both processes with precisely the same absolute `DORELAY_DB` environment variable. By default they share a per-user SQLite database. A portable package also uses this data location.
 - **No popup:** the MCP server alone is not the tray host. Run `dorelay.exe` and leave the tray host active; check the task has a scheduled start and is unfinished.
 - **Unexpected changes:** revoke/disable the MCP connection in the AI client and inspect the tasks. Only use trusted clients and review write approvals. The server is local, but AI providers may receive content read by their clients. It does not itself call any model or upload data. No automatic client configuration, automatic server installation, secret collection, network listener or credential is required.
+
+### Lists (v0.3.0)
+
+| Tool | Purpose |
+| --- | --- |
+| `get_task_lists` | Read list IDs, names, pending and total counts |
+| `get_list_items` | Read paginated items in one list, including undated tasks and notes |
+| `create_task_list` | Create a custom list |
+| `rename_task_list` | Rename a custom list using its revision |
+| `remove_task_list` | Remove list, preserve all tasks in Inbox |
+| `add_list_item` | Create a dated or unscheduled item with notes |
+| `update_list_item` | Edit or move item using fresh task revision |
+| `delete_list_item` | Delete one task only with explicit authorization |
+
+## Daily habits
+
+Recurring routines are separate from calendar tasks. Use `list_daily_habits` (local date, paginated) and `set_habit_done` (id, date, revision, done). New local days start unchecked; older check-ins persist. Manage definitions with `list_habit_definitions`, `create_habit`, `rename_habit` and `set_habit_archived`. `get_habit_history` reads only recorded dates in the requested inclusive range (up to 366 days). No npm or scheduler is needed.

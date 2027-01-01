@@ -83,3 +83,20 @@ mod tests {
         }
     }
 }
+
+// Prefer installed static Windows UI fonts. The native Segoe UI family has
+// Regular (400), Semibold (600), and Bold (700); Microsoft YaHei UI has
+// Regular (400), Light (290), and Bold (700). Segoe UI does not cover CJK
+// glyphs, so mixed or unknown user text and Chinese labels must select the
+// CJK family explicitly when a renderer cannot fall back automatically.
+// Keep these fonts system-provided; do not bundle proprietary font files.
+pub fn platform_fonts() -> (&'static str, &'static str) {
+    #[cfg(windows)]
+    {
+        ("Segoe UI", "Microsoft YaHei UI")
+    }
+    #[cfg(not(windows))]
+    {
+        ("sans-serif", "Noto Sans CJK SC")
+    }
+}

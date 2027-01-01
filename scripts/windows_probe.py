@@ -1,6 +1,7 @@
 """Run the shipped desktop app hidden with an isolated DB. Does not inject keyboard input or foreground any window."""
+from current_build import build_dir
 import ctypes,datetime,json,os,pathlib,subprocess,tempfile,time
-root=pathlib.Path(__file__).resolve().parents[1]; exe=pathlib.Path(os.environ.get("DORELAY_QA_DIST",str(root/"dist/v0.2.0")))/"dorelay.exe"
+root=pathlib.Path(__file__).resolve().parents[1]; exe=pathlib.Path(os.environ.get("DORELAY_QA_DIST",str(build_dir(root))))/"dorelay.exe"
 u=ctypes.WinDLL("user32",use_last_error=True)
 def hotkey_free():
     ok=u.RegisterHotKey(None,0x53a1,0x0001|0x0002|0x4000,0x20)

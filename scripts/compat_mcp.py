@@ -4,11 +4,12 @@ Optional --legacy-v01 and --legacy-v02 point to early DayCue preview server
 binaries. Without them, this creates a synthetic schema-v1 database instead.
 All paths used for data are inside a new temporary QA directory.
 """
+from current_build import build_dir
 import argparse, datetime as dt, json, os, pathlib, sqlite3, subprocess, tempfile
 from contextlib import closing
 root=pathlib.Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser()
-parser.add_argument("server", nargs="?", type=pathlib.Path, default=root/"dist/v0.2.0/dorelay-mcp.exe")
+parser.add_argument("server", nargs="?", type=pathlib.Path, default=build_dir(root)/"dorelay-mcp.exe")
 parser.add_argument("--legacy-v01", type=pathlib.Path)
 parser.add_argument("--legacy-v02", type=pathlib.Path)
 opts=parser.parse_args()

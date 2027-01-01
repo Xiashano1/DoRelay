@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>DoRelay task relay mark</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#6573ce"/>
+      <stop offset=".52" stop-color="#4c4f9a"/>
+      <stop offset="1" stop-color="#30345f"/>
+    </linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#c1d2ff"/>
+      <stop offset="1" stop-color="#8998eb"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e0e5ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="244" height="244" rx="57" fill="url(#tile)"/>
+  <rect x="7.5" y="7.5" width="241" height="241" rx="55.5" fill="none" stroke="#d2dcff" stroke-opacity=".36" stroke-width="3"/>
+  <!-- Two offset task cards: queued work is passed to the front, checked card. -->
+  <rect x="97" y="50" width="105" height="120" rx="24" fill="#262b58" opacity=".42"/>
+  <rect x="97" y="45" width="105" height="120" rx="24" fill="url(#back)"/>
+  <path d="M121 68h54" stroke="#4b57a1" stroke-opacity=".53" stroke-width="9" stroke-linecap="round"/>
+  <rect x="51" y="87" width="131" height="130" rx="27" fill="#252750" opacity=".38"/>
+  <rect x="51" y="82" width="131" height="130" rx="27" fill="url(#front)"/>
+  <path d="m80 145 24 24 50-52" fill="none" stroke="#5159a9" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

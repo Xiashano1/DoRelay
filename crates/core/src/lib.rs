@@ -5,7 +5,6 @@ use chrono::{DateTime, Local, NaiveDate, NaiveTime, TimeZone};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::{
-    env,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -50,22 +49,12 @@ pub struct CalendarSummary {
 pub struct Store {
     db: Connection,
 }
+pub mod storage;
+pub mod habits;
+mod edge_prefs;
 pub fn db_path() -> PathBuf {
-    if let Some(s) = env::var_os("DORELAY_DB")
-        .filter(|s| !s.is_empty())
-        .or_else(|| env::var_os("DAYCUE_DB").filter(|s| !s.is_empty()))
-    {
-        return s.into();
-    }
-    let base = env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(env::temp_dir)
-                .join(".local/share")
-        });
-    default_db_path(&base)
+    // Interactive entrypoints validate the locator before opening any DB.
+    storage::active_path().unwrap_or_else(|_| storage::base().join("DoRelay").join("dorelay.sqlite3"))
 }
 /// Preview compatibility: prefer the new database, or use the existing old one in place.
 /// Never move/copy/read the old file merely to determine its location.
@@ -185,6 +174,7 @@ impl Store {
             notified INTEGER NOT NULL, expected_rev INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS day_focus(day TEXT PRIMARY KEY, task_id INTEGER, source TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1);
         CREATE TABLE IF NOT EXISTS batch_requests(request_id TEXT PRIMARY KEY, payload TEXT NOT NULL, ids TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS app_text_preferences(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS app_preferences(key TEXT PRIMARY KEY,value INTEGER NOT NULL);
         PRAGMA user_version=1;")?;
         // Additive v1 migration: existing public clients still read the original columns.
@@ -194,19 +184,21 @@ impl Store {
                 tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN duration_minutes INTEGER CHECK(duration_minutes IS NULL OR duration_minutes BETWEEN 1 AND 1439)"))?;
             }
         }
+        lists::migrate(&tx)?;
+        habits::migrate(&tx)?;
         tx.commit()?;
         Ok(Self { db })
     }
     fn schema_ready(db: &Connection) -> Result<bool> {
         let tables: i64 = db.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('tasks','ui_undo','day_focus','batch_requests','app_preferences')",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('tasks','ui_undo','day_focus','batch_requests','app_preferences','app_text_preferences','task_lists','habits','habit_schedule','habit_checks')",
             [], |r| r.get(0),
         )?;
         let indexes: i64 = db.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('tasks_day','tasks_due')",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('tasks_day','tasks_due','tasks_by_list','habits_live_name')",
             [], |r| r.get(0),
         )?;
-        if tables != 5 || indexes != 2 {
+        if tables != 10 || indexes != 4 {
             return Ok(false);
         }
         for table in ["tasks", "ui_undo"] {
@@ -215,7 +207,12 @@ impl Store {
                 return Ok(false);
             }
         }
-        Ok(true)
+        let cols: i64 = db.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name IN ('list_id','notes')",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(cols == 2)
     }
     pub fn add(&self, text: &str, day: &str, clock: Option<&str>) -> Result<Task> {
         let t = title(text)?;
@@ -253,6 +250,12 @@ impl Store {
         let t = title(text.unwrap_or(&old.title))?;
         let d = day.unwrap_or(&old.date);
         let (c, parsed_ts, duration) = match clock {
+            // An existing list-only task may be renamed through older tools.
+            // Do not silently clear a dated task through the legacy edit API.
+            _ if old.date.is_empty() && d.is_empty() => {
+                let (_, c, ts, m) = lists::list_schedule(None, clock)?;
+                (c, ts, m)
+            }
             Some(v) => schedule(d, Some(v))?,
             None => {
                 let (c, ts) = due(d, old.time.as_deref())?;
@@ -441,6 +444,9 @@ impl Store {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rs)
     }
+    pub fn change_stamp(&self) -> Result<(i64, u64)> {
+        Ok((self.change_version()?, self.db.total_changes()))
+    }
     pub fn change_version(&self) -> Result<i64> {
         Ok(self.db.query_row("PRAGMA data_version", [], |r| r.get(0))?)
     }
@@ -563,6 +569,31 @@ mod tests {
         assert_eq!(db.one(external.id).unwrap().title, "AI");
     }
     #[test]
+    fn full_v046_db_without_text_preferences_upgrades_once_and_retains_data() {
+        let old = Store::memory().unwrap();
+        let task = old.add("fixture", "2027-01-01", None).unwrap();
+        let edited = old.edit_from_ui(task.id, task.revision, "fixture edit", "13:00").unwrap();
+        old.set_preference("snooze_minutes", 30).unwrap();
+        // v0.4.6 already had all six old tables, extension columns and indexes.
+        // This fixture differs from a fresh v0.5 DB by *only* the new table.
+        old.db.execute_batch("DROP TABLE app_text_preferences").unwrap();
+        assert!(!Store::schema_ready(&old.db).unwrap());
+        let migrated = Store::init(old.db).unwrap();
+        assert!(migrated.ui_font().unwrap().is_empty());
+        assert!(migrated.mono_font().unwrap().is_empty());
+        assert_eq!(migrated.one(task.id).unwrap().revision, edited.revision);
+        assert_eq!(migrated.preferences().unwrap().snooze_minutes, 30);
+        assert!(migrated.has_ui_undo().unwrap());
+        migrated.set_ui_font("Fixture UI").unwrap();
+        migrated.set_mono_font("Fixture Mono").unwrap();
+        // Opening again must not issue any SQL write once the schema is ready.
+        migrated.db.execute_batch("PRAGMA query_only=ON").unwrap();
+        let reopened = Store::init(migrated.db).unwrap();
+        assert_eq!(reopened.ui_font().unwrap(), "Fixture UI");
+        assert_eq!(reopened.mono_font().unwrap(), "Fixture Mono");
+        assert_eq!(reopened.one(task.id).unwrap().title, "fixture edit");
+    }
+    #[test]
     fn migration_v1_keeps_tasks_and_restarts_can_undo() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch("CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT NOT NULL,day TEXT NOT NULL,clock TEXT,due_at INTEGER,done INTEGER NOT NULL DEFAULT 0,notified INTEGER NOT NULL DEFAULT 0,rev INTEGER NOT NULL DEFAULT 1); INSERT INTO tasks(title,day) VALUES('legacy','2026-12-31'); PRAGMA user_version=1;").unwrap();
@@ -674,6 +705,8 @@ mod tests {
         assert!(!db.one(t.id).unwrap().done);
     }
 }
+mod lists;
+pub use lists::{ListTask, TaskList, INBOX_ID};
 mod settings;
 pub use settings::Preferences;
 mod focus;

@@ -21,15 +21,25 @@ if($LASTEXITCODE){throw 'Release build failed.'}
 $ver=[regex]::Match([IO.File]::ReadAllText((Join-Path $root 'Cargo.toml')),'(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
 if(-not $ver){throw 'Cannot determine release version.'}
 if(-not $OutputName){$OutputName="v"+$ver}
-$dist=Join-Path $root ("dist/"+$OutputName)
+if($OutputName -notmatch '^dev-' -and $OutputName -ne "v$ver"){throw 'Output version must match Cargo.toml'}
+if($OutputName -match '^dev-'){
+  $dist=Join-Path $root ("dist/old/"+$OutputName)
+} else {
+  $dist=Join-Path $root ("dist/"+$OutputName)
+}
 if(Test-Path -LiteralPath $dist){throw "Output already exists; choose a new development snapshot name: $dist"}
 [void][IO.Directory]::CreateDirectory($dist)
 foreach($exe in 'dorelay.exe','dorelay-mcp.exe'){Copy-Item -Force -LiteralPath (Join-Path $root "target/release/$exe") -Destination (Join-Path $dist $exe)}
 $test=Start-Process -FilePath (Join-Path $dist 'dorelay.exe') -ArgumentList '--self-check' -PassThru -Wait -WindowStyle Hidden
 if($test.ExitCode){throw "Desktop smoke check failed: $($test.ExitCode)"}
 Copy-Item -Force -LiteralPath (Join-Path $root 'README.md') -Destination $dist
+Copy-Item -Force -LiteralPath (Join-Path $root 'README.zh-CN.md') -Destination $dist
+Set-Content -Encoding Ascii -LiteralPath (Join-Path $dist 'DoRelay-Demo.cmd') -Value @('@echo off','start "" "%~dp0dorelay.exe" --demo')
 if(Test-Path (Join-Path $root 'LICENSES')){Copy-Item -Force -Recurse -LiteralPath (Join-Path $root 'LICENSES') -Destination $dist}
 foreach($f in 'LICENSE','LICENSE.md','THIRD_PARTY.md'){Copy-Item -Force -LiteralPath (Join-Path $root $f) -Destination $dist}
 Copy-Item -Recurse -LiteralPath (Join-Path $root 'skills') -Destination $dist
 if(Get-Command python -ErrorAction SilentlyContinue){& python (Join-Path $root 'scripts/notices.py') $dist; if($LASTEXITCODE){Write-Warning 'Regenerate third party notices before redistribution.'}} else {Write-Warning 'Python is needed to regenerate third-party notices before redistribution.'}
+if($OutputName -eq "v$ver"){
+  & (Join-Path $PSScriptRoot 'archive-old.ps1') -CurrentVersion $ver
+}
 Write-Host "Built and checked: $dist"

@@ -1,33 +1,41 @@
-# Build and package DoRelay
+# Building and packaging DoRelay
 
 [Home](../README.md) · [中文首页](../README.zh-CN.md)
 
-## Requirements
+## Build on Windows x64
 
-Windows x64; Rust 1.101.0 (MSVC) was used for the preview, plus C++ Build Tools/Windows SDK. Python 3 is needed for notices and packaging. WiX Toolset 3.14.1 is used only to compile the MSI, not installed or required by DoRelay users. The package build uses the official portable WiX archive with a pinned SHA-256. No Node/npm is used.
+Use Rust with the MSVC target, Visual Studio C++ Build Tools and a Windows SDK (including the resource compiler for the app icon). The release workflow pins Rust 1.101.0. Python 3.11+ is needed for release verification; **end users do not need Rust, Python, npm or WiX**.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/build.ps1
-powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -BuildDir dist/v0.2.0
+powershell -ExecutionPolicy Bypass -File scripts/package.ps1
 ```
 
-The output lives under `dist/packages-v0.2.0` and includes the per-user MSI, portable ZIP and standalone MCP ZIP, with checksums. Packaging uses a strict file allowlist, includes licenses and docs, and never reads the actual task database. The MSI installs under `%LOCALAPPDATA%\Programs\DoRelay` and does not start the app or set it to run at login; it leaves the separate data folder untouched on uninstall. Existing tray/MCP processes should be stopped before upgrading.
+The first command runs the core tests, builds the native desktop and MCP executables, and runs a desktop self-check. The binaries land in `dist/vX.Y.Z`. The second command uses a SHA-256-pinned WiX 3.14.1 distribution to create a per-user MSI, portable ZIP, MCP-only ZIP and checksum manifest in `dist/packages-vX.Y.Z`. It verifies the allowlisted ZIP contents and the MSI's extracted payload. The source archive is produced separately from the release commit. Old local versions go under `dist/old`; a new build does not silently overwrite an existing set.
 
-## Verification
+## Installation behavior
+
+The wizard lets you choose a program directory and optional desktop shortcut. A normal per-user install defaults to `%LOCALAPPDATA%\Programs\DoRelay`. For a silent install use `msiexec /i <package.msi> /qn INSTALLFOLDER="D:\Apps\DoRelay" DESKTOP_SHORTCUT=1`; omit the extra properties on upgrade to keep preferences. Stop the existing tray host and disconnect MCP before replacing running executables.
+
+Installation does not put your task database in the program folder. Uninstall keeps data by default. The interactive installer only removes active user data when explicitly selected and confirmed after uninstall. Silent uninstalls and upgrades do not invoke the removal helper. Independent backups remain.
+
+## Test with fixtures, not your personal database
 
 ```powershell
 cargo test --locked --release --workspace
-python scripts/smoke_mcp.py dist/v0.2.0/dorelay-mcp.exe
-python scripts/agent_onboarding.py dist/v0.2.0/dorelay-mcp.exe
-python scripts/compat_mcp.py dist/v0.2.0/dorelay-mcp.exe
+python scripts/smoke_mcp.py
+python scripts/agent_onboarding.py
+python scripts/compat_mcp.py
 ```
 
-The optional `scripts/windows_flow.py` uses pywin32 and psutil and creates a separate non-activated Windows desktop, with a temporary database. The preview executable supports `--preview output.ppm` and options such as `--preview-dark`, `--preview-week`, `--preview-month`, `--preview-year` and `--preview-settings`. Demo screenshots contain generated fixture tasks only.
+These MCP checks use isolated synthetic data. Use `dorelay.exe --demo` for a disposable in-memory workspace. The desktop's native `--preview <file.ppm>` path renders synthetic UI; it can be combined with view options such as `--preview-habits`, `--preview-week` or `--preview-settings`. Never take a release screenshot from a personal profile.
 
-The release workflow runs on hosted Windows for a version tag; it verifies the version, compiles, tests, packages, extracts the MSI for file verification, creates a complete source archive and publishes the matching version after success.
+## Release integrity
 
-## Corresponding source archive
+The GitHub workflow builds from a version-matched tag on a clean Windows runner. Before publishing it tests the workspace and MCP, installs and uninstalls the MSI on the disposable runner, checks the package allowlist and license notices, and retrieves the draft's assets to compare their SHA-256 hashes to the build outputs.
 
-The binary release includes a separate `DoRelay-<version>-corresponding-source.zip` with the tagged source tree, Cargo.lock, build/installer scripts, and vendored Rust source including original dependency notices. Its `.cargo/config.toml` redirects crates.io to the included `vendor` folder. Extract the full archive and run the build command with `$env:CARGO_NET_OFFLINE='true'` if Rust/MSVC/Python are already installed. Toolchains and system libraries are not bundled. The source archive contains original dependency sources and must not be relicensed as DoRelay code.
+- `python scripts/release_guard.py tree :index` inspects the exact candidate Git index; `tree HEAD` inspects a commit. This complements manual review of source, CI inputs, screenshot **pixels**, author metadata and unpublished history.
+- `python scripts/release_guard.py packages dist/packages-vX.Y.Z` checks the final downloads and manifest. If local builds contain private compiler paths, do not upload them. The release uses clean hosted builds, not developer-machine binaries.
+- The corresponding-source ZIP contains source from the release commit, Cargo.lock, build scripts and locked vendored dependencies. Its `.cargo/config.toml` uses the included vendor directory. With Rust/MSVC/Windows SDK and Python already installed, set `$env:CARGO_NET_OFFLINE='true'` and run the build script from the extracted archive. Toolchains and system libraries are not bundled.
 
-The distributable itself includes the GPL-3.0-only desktop license, Apache-2.0 independent modules' license, third-party notices, and a link to the release source. No system font files are bundled. See [LICENSE.md](../LICENSE.md) and [THIRD_PARTY.md](../THIRD_PARTY.md).
+The app and archive preserve [DoRelay's licenses](../LICENSE.md) and [third-party notices](../THIRD_PARTY.md). Dependency source and system fonts are not relicensed as DoRelay code.

@@ -17,7 +17,7 @@ use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
 };
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE},
+    Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, HANDLE},
     System::Threading::{
         CreateEventW, CreateMutexW, GetCurrentThreadId, OpenEventW, ResetEvent, SetEvent,
         WaitForMultipleObjects, EVENT_MODIFY_STATE, INFINITE,
@@ -44,33 +44,102 @@ fn event(path: &Path, key: &str) -> Result<Handle> {
     Ok(Handle(e))
 }
 pub fn signal(path: &Path, key: &str) {
-    let n = dorelay_core::signal::name(path, key);
-    unsafe {
-        let h = OpenEventW(EVENT_MODIFY_STATE, 0, n.as_ptr());
-        if !h.is_null() {
-            SetEvent(h);
-            CloseHandle(h);
+    let _ = signal_existing(path,key);
+}
+fn signal_existing(path:&Path,key:&str)->Result<bool>{
+    let n=dorelay_core::signal::name(path,key);
+    unsafe{
+        let h=OpenEventW(EVENT_MODIFY_STATE,0,n.as_ptr());
+        if h.is_null(){
+            if GetLastError()==ERROR_FILE_NOT_FOUND{return Ok(false);}
+            return Err(std::io::Error::last_os_error()).context("Open DoRelay event");
         }
+        let h=Handle(h);
+        ensure!(SetEvent(h.0)!=0,"Could not signal DoRelay");
+        Ok(true)
     }
 }
-fn single(path: &Path) -> Result<Option<Handle>> {
+pub fn request_quit(path:&Path)->Result<bool>{signal_existing(path,"quit")}
+fn single(path: &Path, show_existing:bool) -> Result<Option<Handle>> {
     let n = dorelay_core::signal::name(path, "instance");
     unsafe {
         let m = CreateMutexW(null(), 0, n.as_ptr());
         ensure!(!m.is_null(), "无法创建本机实例锁");
         let m = Handle(m);
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            let e = event(path, "show")?;
-            SetEvent(e.0);
+            if show_existing {let e = event(path, "show")?; SetEvent(e.0);}
             return Ok(None);
         }
         Ok(Some(m))
     }
 }
-fn tray(tid: u32) -> Result<TrayIcon> {
+// Both native windows and the tray use the same original mark as the EXE.
+fn brand_rgba() -> Vec<u8> {
+    include_bytes!("../assets/dorelay-64.rgba").to_vec()
+}
+pub fn set_window_brand(window: &slint::Window) {
+    use slint::winit_030::{
+        winit::{platform::windows::WindowExtWindows, window::Icon as WindowIcon},
+        WinitWindowAccessor,
+    };
+    window.with_winit_window(|w| {
+        if let Ok(icon) = WindowIcon::from_rgba(brand_rgba(), 64, 64) {
+            w.set_window_icon(Some(icon.clone()));
+            w.set_taskbar_icon(Some(icon));
+        }
+    });
+}
+struct TrayState{
+    _icon:TrayIcon,
+    open:MenuItem,
+    quit:MenuItem,
+}
+fn open_label(lang:i64)->&'static str {crate::ui_locale::label(lang,"显示 / 隐藏","顯示 / 隱藏","Show / Hide")}
+fn quit_label(lang:i64)->&'static str {crate::ui_locale::label(lang,"退出 DoRelay","結束 DoRelay","Quit DoRelay")}
+fn set_tray_labels(open:&MenuItem,quit:&MenuItem,lang:i64){
+    open.set_text(open_label(lang));
+    quit.set_text(quit_label(lang));
+}
+impl TrayState{
+    fn set_language(&self,lang:i64){set_tray_labels(&self.open,&self.quit,lang);}
+}
+pub fn tray_menu_self_check()->Result<()>{
+    use tray_icon::menu::ContextMenu;
+    // Use the exact subclass + WM_COMMAND delivery of a real tray menu, but
+    // on our own hidden window. This test does not need Explorer or real input.
+    let menu=Menu::new();
+    let open=MenuItem::with_id("dorelay.toggle",open_label(0),true,None);
+    let quit=MenuItem::with_id("dorelay.quit",quit_label(0),true,None);
+    menu.append(&open)?;menu.append(&quit)?;
+    let a=open.id().clone();let b=quit.id().clone();
+    let class:Vec<u16>="STATIC".encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        let w=CreateWindowExW(0,class.as_ptr(),null(),0,0,0,0,0,null_mut(),null_mut(),null_mut(),null());
+        ensure!(!w.is_null(),"Cannot create private tray test window");
+        menu.attach_menu_subclass_for_hwnd(w as isize);
+        let test=(||->Result<()>{
+            for lang in [1,2,0,2,1,0]{
+                set_tray_labels(&open,&quit,lang);
+                ensure!(open.id()==&a&&quit.id()==&b,"Tray command IDs changed");
+                ensure!(open.text()==open_label(lang)&&quit.text()==quit_label(lang),"Tray labels not updated");
+                for (pos,expected) in [(0,&a),(1,&b)] {
+                    let id=GetMenuItemID(menu.hpopupmenu() as HMENU,pos);
+                    ensure!(id!=u32::MAX,"Missing native tray item");
+                    SendMessageW(w,WM_COMMAND,id as usize,0);
+                    ensure!(MenuEvent::receiver().try_recv()?.id==*expected,"Native tray command not dispatched");
+                }
+            }
+            Ok(())
+        })();
+        menu.detach_menu_subclass_from_hwnd(w as isize);
+        DestroyWindow(w);
+        test
+    }
+}
+fn tray(tid: u32, lang:i64) -> Result<TrayState> {
     let menu = Menu::new();
-    let open = MenuItem::new("显示 / 隐藏", true, None);
-    let quit = MenuItem::new("退出 DoRelay", true, None);
+    let open = MenuItem::with_id("dorelay.toggle",open_label(lang),true,None);
+    let quit = MenuItem::with_id("dorelay.quit",quit_label(lang),true,None);
     menu.append(&open)?;
     menu.append(&quit)?;
     let a = open.id().clone();
@@ -96,31 +165,13 @@ fn tray(tid: u32) -> Result<TrayIcon> {
             }
         }
     }));
-    let mut p = vec![];
-    for y in 0i32..32 {
-        for x in 0i32..32 {
-            let clear = ((x < 5 || x > 26) && (y < 5 || y > 26))
-                && ((x - 5).min(26 - x).min(0).pow(2) + (y - 5).min(26 - y).min(0).pow(2) > 25);
-            let mark = (x >= 8 && x <= 11 && y >= 7 && y <= 25)
-                || (x >= 11 && x <= 18 && (y >= 7 && y <= 10 || y >= 22 && y <= 25))
-                || ((x - 17).pow(2) + (y - 16).pow(2) >= 42
-                    && (x - 17).pow(2) + (y - 16).pow(2) <= 86
-                    && x >= 17);
-            p.extend_from_slice(if clear {
-                &[0, 0, 0, 0]
-            } else if mark {
-                &[239, 244, 255, 255]
-            } else {
-                &[82, 101, 179, 255]
-            })
-        }
-    }
-    Ok(TrayIconBuilder::new()
+    let icon=TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
-        .with_tooltip("DoRelay 任务接力 · Ctrl+Alt+Space")
-        .with_icon(Icon::from_rgba(p, 32, 32)?)
-        .build()?)
+        .with_tooltip("DoRelay | Ctrl+Alt+Space")
+        .with_icon(Icon::from_rgba(brand_rgba(), 64, 64)?)
+        .build()?;
+    Ok(TrayState{_icon:icon,open,quit})
 }
 const CHANGE: u32 = WM_APP + 101;
 const SHOW: u32 = WM_APP + 102;
@@ -142,7 +193,8 @@ fn spawn(exe: &Path, args: &[&str]) -> Result<Child> {
         .context("无法启动原生窗口")?)
 }
 pub fn host(path: &Path, hidden: bool) -> Result<()> {
-    let Some(_single) = single(path)? else {
+    crate::edge::dpi_aware();
+    let Some(_single) = single(path,!hidden)? else {
         return Ok(());
     };
     let db = Store::open(path)?;
@@ -152,7 +204,9 @@ pub fn host(path: &Path, hidden: bool) -> Result<()> {
         PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE);
     }
     let tid = unsafe { GetCurrentThreadId() };
-    let _tray = tray(tid)
+    let mut tray_prefs=db.preferences()?;
+    let mut tray_language=crate::settings_host::resolve(tray_prefs).language;
+    let _tray = tray(tid,tray_language)
         .map_err(|e| eprintln!("System tray unavailable: {e}"))
         .ok();
     let hot = unsafe {
@@ -200,6 +254,8 @@ pub fn host(path: &Path, hidden: bool) -> Result<()> {
     let mut popup: Option<Child> = None;
     let mut showing: Option<(i64, i64)> = None;
     let mut tick: usize = 0;
+    let mut drawer: Option<crate::edge::Drawer> = None;
+    let mut update_scheduler=crate::updates::Scheduler::new(path,&db)?;
     let open_panel = || -> Result<Child> {
         unsafe {
             ResetEvent(events[3].0);
@@ -222,6 +278,7 @@ pub fn host(path: &Path, hidden: bool) -> Result<()> {
             break;
         }
         let m = msg.message;
+        if let Some(d)=drawer.as_mut(){if d.owns(&msg){if let Err(e)=d.message(&msg,&db){eprintln!("Today drawer: {e}");}continue;}}
         if m == QUIT {
             break;
         }
@@ -241,13 +298,37 @@ pub fn host(path: &Path, hidden: bool) -> Result<()> {
             } else {
                 panel = Some(open_panel()?)
             }
-        } else if m == CHANGE || m == WM_TIMER {
+        } else if m == CHANGE || (m == WM_TIMER && msg.hwnd.is_null() && msg.wParam==tick) {
+            if m == CHANGE {
+                let prefs=db.preferences()?;
+                if !prefs.edge_enabled {drawer=None;} else if let Some(d)=drawer.as_mut(){
+                    if let Err(e)=d.refresh(&db,prefs){eprintln!("Today drawer: {e}");}
+                }else{match crate::edge::Drawer::new(&db,path,prefs){Ok(d)=>drawer=Some(d),Err(e)=>eprintln!("Today drawer: {e}")}}
+                tray_prefs=prefs;
+            }
+            // Use the existing wake to pick up an OS language change in follow-system mode.
+            let next=crate::settings_host::resolve(tray_prefs).language;
+            if tray_language!=next {
+                tray_language=next;
+                if let Some(tray)=_tray.as_ref(){tray.set_language(next);}
+                if m!=CHANGE && alive(&mut panel){unsafe {SetEvent(events[4].0);}}
+            }
             if m == CHANGE && alive(&mut panel) {
                 unsafe {
                     SetEvent(events[4].0);
                 }
             }
+            if let Some(d)=drawer.as_mut(){if let Err(e)=d.rollover(&db){eprintln!("Today drawer: {e}");}}
             let now = Local::now().timestamp();
+            // The existing reminder timer and preference-change event also
+            // drive the daily update scheduler; no additional idle timer.
+            match update_scheduler.tick(&db,now,move||unsafe{
+                PostThreadMessageW(tid,CHANGE,0,0);
+            }){
+                Ok(true) if alive(&mut panel)=>unsafe{SetEvent(events[4].0);},
+                Ok(_)=>{},
+                Err(e)=>eprintln!("Update scheduler: {e}"),
+            }
             let due = db.earliest_due(now)?;
             let next_id = due.as_ref().map(|t| (t.id, t.revision));
             let open = alive(&mut popup);
@@ -296,6 +377,16 @@ pub fn host(path: &Path, hidden: bool) -> Result<()> {
         }
         SetEvent(events[3].0);
         SetEvent(events[6].0);
+    }
+    drop(drawer);
+    // Let the on-demand UI receive its normal close event before the scheduler
+    // exits. No forced termination or task-data write is needed.
+    let deadline=std::time::Instant::now()+std::time::Duration::from_secs(2);
+    while std::time::Instant::now()<deadline {
+        let panel_alive=alive(&mut panel);
+        let popup_alive=alive(&mut popup);
+        if !panel_alive&&!popup_alive{break;}
+        thread::sleep(std::time::Duration::from_millis(30));
     }
     Ok(())
 }
@@ -347,26 +438,32 @@ pub fn reminder(id: i64, rev: i64) -> Result<()> {
     if t.done || t.revision != rev {
         return Ok(());
     }
-    let w = ReminderWindow::new()?;
-    let prefs = db.preferences()?;
+    let initial=crate::settings_host::resolve(db.preferences()?);
+    if std::env::var_os("SLINT_BACKEND").is_none() {std::env::set_var("SLINT_BACKEND",if initial.renderer_mode==1{"winit-software"}else{"winit"});}
+    let w = ReminderWindow::new().context(crate::settings_host::RendererStart)?;
+    crate::settings_host::hook_window(&w);
+    crate::settings_host::apply_timing(w.window(),&initial);
+    w.global::<Design>().set_font_factor(initial.base_font_size as f32/14.);
+    let (latin,cjk)=crate::settings_host::fonts(&db.ui_font()?,initial.language);
+    w.global::<Design>().set_latin_font(latin.into());
+    w.global::<Design>().set_cjk_font(cjk.into());
+    let prefs = initial;
+    let english=prefs.language==1;
+    w.global::<Design>().set_traditional(prefs.language==2);
+    w.global::<Design>().set_english(english);
     w.global::<Design>().set_dark(prefs.dark);
     w.global::<Design>()
-        .set_reduced_motion(prefs.reduced_motion);
+        .set_animation_speed(prefs.animation_speed as i32);
     let c = crate::theme::colors(prefs.accent_rgb, prefs.dark);
     w.global::<Design>().set_accent(c.accent);
     w.global::<Design>().set_button_fill(c.accent);
     w.global::<Design>().set_accent_ink(c.ink);
     w.global::<Design>().set_accent_soft(c.soft);
     w.global::<Design>().set_active_border(c.border);
-    w.set_snooze_label(format!("推迟 {} 分钟", prefs.snooze_minutes).into());
+    w.set_snooze_label(crate::ui_locale::snooze(prefs.language,prefs.snooze_minutes).into());
     w.set_title_text(t.title.clone().into());
     w.set_when_text(
-        format!(
-            "计划时间  {}  {}",
-            t.date,
-            t.time.clone().unwrap_or_default()
-        )
-        .into(),
+        format!("{}  {}  {}",crate::ui_locale::label(prefs.language,"计划时间","預定時間","Scheduled"),t.date,t.time.clone().unwrap_or_default()).into(),
     );
     let action = |kind: u8| {
         let db = db.clone();
@@ -406,6 +503,39 @@ pub fn reminder(id: i64, rev: i64) -> Result<()> {
             let _ = slint::quit_event_loop();
         });
     });
-    w.run()?;
+    w.show().context(crate::settings_host::RendererStart)?;
+    crate::settings_host::apply_timing(w.window(),&initial);
+    set_window_brand(w.window());
+    let weak_icon=w.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(80),move || {if let Some(w)=weak_icon.upgrade(){set_window_brand(w.window());}});
+    slint::run_event_loop_until_quit()?;
     Ok(())
+}
+
+/// The OS owns caption buttons, hit testing, drag, snap and native resize.
+/// Windows 11 can tint the actual non-client caption without custom controls;
+/// unsupported DWM attributes simply keep the normal system title bar.
+pub fn caption(u: &DayWindow, dark: bool, tint: slint::Color) {
+    use slint::winit_030::{
+        winit::raw_window_handle::{HasWindowHandle, RawWindowHandle},
+        WinitWindowAccessor,
+    };
+    use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+    u.window().with_winit_window(|w| {
+        let Ok(handle) = w.window_handle() else {
+            return;
+        };
+        let RawWindowHandle::Win32(raw) = handle.as_raw() else {
+            return;
+        };
+        let hwnd = raw.hwnd.get() as windows_sys::Win32::Foundation::HWND;
+        let darkval = dark as i32;
+        let rgb = tint.red() as u32 | ((tint.green() as u32) << 8) | ((tint.blue() as u32) << 16);
+        let text: u32 = if dark { 0xebe6e4 } else { 0x2b2522 };
+        unsafe {
+            let _ = DwmSetWindowAttribute(hwnd, 20, &darkval as *const _ as _, 4);
+            let _ = DwmSetWindowAttribute(hwnd, 35, &rgb as *const _ as _, 4);
+            let _ = DwmSetWindowAttribute(hwnd, 36, &text as *const _ as _, 4);
+        }
+    });
 }

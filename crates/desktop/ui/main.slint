@@ -1,9 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView, ListView } from "std-widgets.slint";
+import { DailyPage } from "daily.slint";
+export { DailyState, UiHabit } from "daily.slint";
 
 export global Design {
     in-out property <bool> dark: false;
-    in-out property <bool> reduced-motion: false;
+    in-out property <bool> english: false;
+    in-out property<string> mono-font:"Cascadia Mono";in-out property<bool> traditional:false; in-out property<float> font-factor:1.0;
+    in-out property <string> latin-font:"Segoe UI";
+    in-out property <string> cjk-font:"Microsoft YaHei UI";
+    out property <string> ui-font:english?latin-font:cjk-font;
+    out property <length> body-size:14px*self.font-factor;
+    out property <length> caption-size:12px*self.font-factor;
+    out property <length> heading-size:22px*self.font-factor;
+    out property <int> heading-weight:english?600:400;
+    in-out property <int> animation-speed:2;
+    out property <bool> reduced-motion: animation-speed == 0;
     // Frosted, low-saturation glass: gradients and alpha layers, no live desktop capture.
     in-out property <color> tint:#e8ebf5;
     in-out property <color> glow:#5967b616;
@@ -23,24 +35,60 @@ export global Design {
     in-out property <color> active-border: #a2b3e78c;
     in-out property <color> button-fill: #5967b6;
     in-out property <color> chosen-color: #5967b6;
-    out property <duration> fast: reduced-motion ? 0ms : 140ms;
-    out property <duration> smooth: reduced-motion ? 0ms : 190ms;
+    out property <duration> fast: animation-speed==0?0ms:animation-speed==1?85ms:animation-speed==3?240ms:140ms;
+    out property <duration> smooth: animation-speed==0?0ms:animation-speed==1?120ms:animation-speed==3?340ms:190ms;
 }
 
 export struct DateCell { day: string, iso: string, row: int, col: int, selected: bool, current: bool, active-month: bool, marked: bool }
 export struct TaskCard { title: string, clock: string, id-text: string, rev-text: string, done: bool }
-export struct WeekCell {iso:string,day:string,weekday:string,summary:string,count:string,current:bool,selected:bool}
+export struct WeekCell {iso:string,day:string,weekday:string,count:string,current:bool,selected:bool}
+export struct WeekTask {iso:string,title:string,clock:string,id-text:string,rev-text:string,done:bool}
+export struct WeekRow {cells:[WeekTask]}
 export struct MonthDay {day:string,iso:string,row:int,col:int,active-month:bool,current:bool,selected:bool,summary:string,count:string}
-export struct MiniDay {label:string,row:int,col:int,marked:bool,current:bool}
-export struct YearMonth {label:string,iso:string,row:int,col:int,current:bool,count:string,days:[MiniDay]}
+export struct MiniDay {iso:string,label:string,row:int,col:int,marked:bool,current:bool}
+export struct YearMonth {label:string,iso:string,row:int,col:int,current:bool,count:string,days:[MiniDay],marks:[MiniDay]}
+export struct YearRow {months:[YearMonth]}
+export struct MonthBlock {label:string,iso:string,current:bool,days:[MonthDay]}
+export struct UiList {id:string,revision:string,name:string,pending:int,total:int,inbox:bool}
+export struct UiListTask {id:string,revision:string,title:string,date:string,clock:string,notes:string,done:bool,category:string}
+
+
+// Slint 1.13 captures implicit animation durations when the binding is installed.
+// Choose one of three fixed-duration bindings at runtime instead: a change in
+// Settings now takes effect immediately. Only the displayed track is evaluated.
+component Nudge inherits Rectangle {
+    width:0px;height:0px;visible:false;
+    in property <length> target;
+    private property<length> fast:self.target;animate fast{duration:85ms;easing:ease-out;}
+    private property<length> medium:self.target;animate medium{duration:140ms;easing:ease-out;}
+    private property<length> slow:self.target;animate slow{duration:240ms;easing:ease-out;}
+    out property<length> value:Design.animation-speed==0?self.target:Design.animation-speed==1?self.fast:Design.animation-speed==3?self.slow:self.medium;
+}
+component Slide inherits Rectangle {
+    width:0px;height:0px;visible:false;
+    in property <length> target;
+    private property<length> fast:self.target;animate fast{duration:120ms;easing:ease-out;}
+    private property<length> medium:self.target;animate medium{duration:190ms;easing:ease-out;}
+    private property<length> slow:self.target;animate slow{duration:340ms;easing:ease-out;}
+    out property<length> value:Design.animation-speed==0?self.target:Design.animation-speed==1?self.fast:Design.animation-speed==3?self.slow:self.medium;
+}
+component Tone inherits Rectangle {
+    width:0px;height:0px;visible:false;
+    in property <color> target;
+    private property<color> fast:self.target;animate fast{duration:85ms;easing:ease-out;}
+    private property<color> medium:self.target;animate medium{duration:140ms;easing:ease-out;}
+    private property<color> slow:self.target;animate slow{duration:240ms;easing:ease-out;}
+    out property<color> value:Design.animation-speed==0?self.target:Design.animation-speed==1?self.fast:Design.animation-speed==3?self.slow:self.medium;
+}
+
 component NavItem inherits Rectangle {
-    in property <string> label;in property <string> icon;in property <bool> active;
+    in property <string> label;in property <string> icon;in property <bool> active;in property<bool> compact:false;
     callback hit();
     height:32px;border-radius:5px;
-    background:root.active?Design.accent-soft:area.has-hover?Design.hover:transparent;
-    animate background{duration:Design.fast;easing:ease-out;}
-    if root.active:Rectangle{x:0px;y:8px;width:2px;height:16px;border-radius:1px;background:Design.accent;}
-    HorizontalLayout{padding-left:11px;spacing:10px;
+    background:fx-background.value;
+    property<color> fx-source-background:root.active?Design.accent-soft:area.has-hover?Design.hover:transparent;fx-background:=Tone{target:parent.fx-source-background;}
+    Rectangle{x:0px;y:(parent.height - self.height)/2;width:2px;height:fx-height.value;border-radius:1px;background:Design.accent;property<length> fx-source-height:root.active?18px:0px;fx-height:=Slide{target:parent.fx-source-height;}}
+    HorizontalLayout{padding-left:root.compact?6px:11px;spacing:root.compact?0px:10px;
         Rectangle{width:20px;
             Rectangle{x:2px;y:(parent.height - 16px)/2;width:16px;height:16px;background:transparent;
                 property<color> stroke:root.active?Design.accent:Design.muted;
@@ -60,16 +108,35 @@ component NavItem inherits Rectangle {
                 if root.icon=="year":Rectangle{x:1px;y:1px;width:14px;height:14px;background:transparent;
                     for i in 4:Rectangle{x:mod(i,2)*8px;y:floor(i/2)*8px;width:6px;height:6px;border-radius:1px;border-width:1px;border-color:root.active?Design.accent:Design.muted;background:transparent;}
                 }
+                if root.icon=="habits":Rectangle{x:1px;y:2px;width:14px;height:13px;border-radius:3px;border-width:1.2px;border-color:parent.stroke;background:transparent;
+                    for i in 2:Rectangle{x:3px+i*6px;y:-1px;width:1.4px;height:3px;border-radius:0.7px;background:root.active?Design.accent:Design.muted;}
+                    for i in 3:Rectangle{x:3px+i*1px;y:6px+i*1px;width:1.9px;height:1.9px;border-radius:1px;background:root.active?Design.accent:Design.muted;}
+                    for i in 5:Rectangle{x:5px+i*1px;y:8px - i*1px;width:1.9px;height:1.9px;border-radius:1px;background:root.active?Design.accent:Design.muted;}
+                }
+                if root.icon=="lists":Rectangle{x:1px;y:1px;width:14px;height:14px;background:transparent;
+                    for i in 3:Rectangle{x:0px;y:2px+i*5px;width:3px;height:3px;border-radius:1px;background:root.active?Design.accent:Design.muted;}
+                    for i in 3:Rectangle{x:5px;y:3px+i*5px;width:9px;height:1.2px;background:root.active?Design.accent:Design.muted;}
+                }
                 if root.icon=="settings":Rectangle{x:1px;y:1px;width:14px;height:14px;background:transparent;
                     for i in 3:Rectangle{x:0;y:2px+i*4px;width:14px;height:1px;background:root.active?Design.accent:Design.muted;}
                     for i in 3:Rectangle{x:2px+mod(i,2)*6px;y:1px+i*4px;width:3px;height:3px;border-radius:1px;background:root.active?Design.accent:Design.muted;}
                 }
-                if root.icon=="exit":Text{text:"×";color:parent.stroke;font-size:16px;horizontal-alignment:center;vertical-alignment:center;}
+                if root.icon=="about":Rectangle{x:1px;y:1px;width:14px;height:14px;border-width:1.2px;border-color:parent.stroke;border-radius:7px;background:transparent;Text{text:"i";color:Design.muted;font-size:11px*Design.font-factor;horizontal-alignment:center;vertical-alignment:center;}}
+                if root.icon=="fold":Rectangle{x:1px;y:1px;width:14px;height:14px;background:transparent;
+                    for i in 3:Rectangle{x:0px;y:2px+i*5px;width:14px;height:1.3px;border-radius:0.6px;background:Design.muted;}
+
+                }
+                if root.icon=="exit":Text{text:"×";color:parent.stroke;font-size:16px*Design.font-factor;horizontal-alignment:center;vertical-alignment:center;}
             }
         }
-        Text{text:root.label;color:Design.ink;font-size:13px;vertical-alignment:center;horizontal-stretch:1;}
+        if !root.compact:Text{text:root.label;color:Design.ink;font-size:Design.body-size;font-weight:root.active&&Design.english?600:400;vertical-alignment:center;horizontal-stretch:1;overflow:elide;}
     }
     accessible-role:button;accessible-label:root.label;accessible-action-default=>{root.hit();}
+    forward-focus:nav-focus;
+    nav-focus:=FocusScope{
+        key-pressed(e)=>{if e.text==Key.Return || e.text==" " {root.hit();return accept;}return reject;}
+    }
+    if nav-focus.has-focus:Rectangle{border-radius:5px;border-width:1px;border-color:Design.accent;background:transparent;}
     area:=TouchArea{mouse-cursor:pointer;clicked=>{root.hit();}}
 }
 component Swatch inherits Rectangle{
@@ -77,7 +144,7 @@ component Swatch inherits Rectangle{
     callback hit(int);
     width:26px;height:26px;border-radius:8px;background:root.fill;
     border-width:root.active?2px:1px;border-color:root.active?Design.ink:Design.line;
-    accessible-role:button;accessible-label:"选择主题颜色";accessible-action-default=>{root.hit(root.rgb);}
+    accessible-role:button;accessible-label:(Design.english?"Choose theme color":(Design.traditional?"選擇主題顏色":"选择主题颜色"));accessible-action-default=>{root.hit(root.rgb);}
     TouchArea{mouse-cursor:pointer;clicked=>{root.hit(root.rgb);}}
 }
 component ColorSlider inherits Rectangle{
@@ -93,88 +160,246 @@ component ColorSlider inherits Rectangle{
         moved=>{if area.pressed{root.value=clamp(area.mouse-x/area.width*255,0,255);}}
     }
 }
-component WindowControl inherits Rectangle{
-    in property<string> label;in property<string> description;in property<bool> danger:false;
-    callback hit();
-    width:38px;height:32px;border-radius:5px;
-    accessible-role:button;accessible-label:root.description;accessible-action-default=>{root.hit();}
-    background:area.has-hover?(root.danger?#c43b4d:Design.hover):transparent;
-    Text{text:root.label;font-size:17px;color:area.has-hover&&root.danger?#fff:Design.ink;horizontal-alignment:center;vertical-alignment:center;}
-    area:=TouchArea{mouse-cursor:pointer;clicked=>{root.hit();}}
-}
-
 component Pill inherits Rectangle {
     in property <string> label;
+    in property <string> label-font:Design.ui-font;
     in property <bool> primary: false;
     in property <bool> quiet: false;
     in property <bool> enabled: true;
     callback hit();
     height:32px; preferred-width:60px; border-radius:7px;
     opacity: root.enabled ? 1 : 0.42;
-    background: root.primary ? (area.pressed ? Design.accent.darker(12%) : Design.button-fill)
-        : (area.has-hover ? Design.hover : (root.quiet ? transparent : Design.surface));
+    background: fx-background.value;
     border-width: !root.primary && !root.quiet ? 1px : 0px;
     border-color: Design.line;
-    animate background { duration: Design.fast; easing:ease-out; }
+    property<color> fx-source-background:root.primary ? (area.pressed ? Design.accent.darker(12%) : Design.button-fill)
+        : (area.has-hover ? Design.hover : (root.quiet ? transparent : Design.surface));fx-background:=Tone{target:parent.fx-source-background;}
     accessible-role:button; accessible-label:root.label; accessible-enabled:root.enabled;
     accessible-action-default => { if root.enabled {root.hit();} }
-    Text {text:root.label; font-size:13px; color:root.primary ? Design.accent-ink : Design.ink; horizontal-alignment:center; vertical-alignment:center;}
+    Text {y:fx-y.value;height:parent.height;property<length> fx-source-y:area.pressed?1px:0px;fx-y:=Nudge{target:parent.fx-source-y;}text:root.label; font-family:root.label-font; font-size:Design.body-size; color:root.primary ? Design.accent-ink : Design.ink; horizontal-alignment:center; vertical-alignment:center;}
+    forward-focus:keys;
+    keys:=FocusScope{enabled:root.enabled;key-pressed(e)=>{if e.text==Key.Return||e.text==" "{root.hit(); return accept;}return reject;}}
+    if keys.has-focus:Rectangle{background:transparent;border-radius:5px;border-color:Design.accent;border-width:1px;}
     area:=TouchArea{enabled:root.enabled;mouse-cursor:pointer;clicked=>{root.hit();}}
 }
 component Field inherits Rectangle {
     in-out property <string> text <=> input.text;
-    in property <string> hint; in property<bool> flat:false;
+    in property <string> hint; in property<bool> flat:false;out property<bool> focused:input.has-focus;
+    in property <string> content-font:Design.cjk-font;
     callback accepted();
     height:36px; min-width:60px; border-radius:8px;
-    background:root.flat&&!input.has-focus?transparent:Design.surface; border-width:root.flat&&!input.has-focus?0px:1px; border-color:input.has-focus ? Design.accent : Design.line;
+    background:fx-background.value; border-width:root.flat&&!input.has-focus?0px:1px; border-color:fx-border-color.value;
+    property<color> fx-source-border-color:input.has-focus ? Design.accent : Design.line;fx-border-color:=Tone{target:parent.fx-source-border-color;}
+property<color> fx-source-background:root.flat&&!input.has-focus?transparent:Design.surface;fx-background:=Tone{target:parent.fx-source-background;}
     forward-focus:input;
     accessible-role:text-input; accessible-value <=> input.text; accessible-placeholder-text:root.hint;
     accessible-action-set-value(v)=>{input.text=v;}
-    if input.text=="":Text{text:root.hint;color:Design.faint;font-size:13px;x:10px;width:parent.width - 20px;vertical-alignment:center;overflow:elide;}
-    input:=TextInput{x:10px;width:parent.width - 20px;height:parent.height;single-line:true;font-size:13px;color:Design.ink;vertical-alignment:center;selection-background-color:Design.accent;selection-foreground-color:Design.accent-ink;accepted=>{root.accepted();}}
+    if input.text=="":Text{text:root.hint;color:Design.faint;font-size:Design.body-size;x:10px;width:parent.width - 20px;vertical-alignment:center;overflow:elide;}
+    input:=TextInput{x:10px;width:parent.width - 20px;height:parent.height;single-line:true;font-family:root.content-font;font-size:Design.body-size;color:Design.ink;vertical-alignment:center;selection-background-color:Design.accent;selection-foreground-color:Design.accent-ink;accepted=>{root.accepted();}}
 }
 component TaskCheck inherits Rectangle {
     in property <bool> done;
     callback hit();
     width:28px; height:34px; background:transparent;
-    accessible-role:button; accessible-label:root.done ? "恢复为待办" : "标记完成";
+    accessible-role:button; accessible-label:root.done ? (Design.english?"Restore to pending":(Design.traditional?"恢復為待辦":"恢复为待办")) : (Design.english?"Mark complete":(Design.traditional?"標記完成":"标记完成"));
     accessible-action-default=>{root.hit();}
     Rectangle {
         x:(parent.width - self.width)/2; y:(parent.height - self.height)/2;
-        width:area.pressed ? 15px : 17px; height:self.width; border-radius:9px;
-        border-width:1.4px; border-color:root.done ? Design.accent : Design.faint;
-        background:root.done ? Design.accent : area.has-hover ? Design.accent-soft : transparent;
-        animate width,background,border-color{duration:Design.fast;easing:ease-out;}
+        width:fx-width.value; height:self.width; border-radius:9px;
+        border-width:1.4px; border-color:fx-border-color.value;
+        background:fx-background.value;
+        property<length> fx-source-width:area.pressed ? 15px : 17px;fx-width:=Nudge{target:parent.fx-source-width;}
+property<color> fx-source-background:root.done ? Design.accent : area.has-hover ? Design.accent-soft : transparent;fx-background:=Tone{target:parent.fx-source-background;}
+property<color> fx-source-border-color:root.done ? Design.accent : Design.faint;fx-border-color:=Tone{target:parent.fx-source-border-color;}
         if root.done:Rectangle{x:(parent.width - 12px)/2;y:(parent.height - 12px)/2;width:12px;height:12px;background:transparent;
             for i in 4:Rectangle{x:(i+1)*1px;y:(i+5)*1px;width:2px;height:2px;border-radius:1px;background:Design.accent-ink;}
             for i in 7:Rectangle{x:(i+4)*1px;y:(8-i)*1px;width:2px;height:2px;border-radius:1px;background:Design.accent-ink;}
         }
     }
+    forward-focus:keys;
+    keys:=FocusScope{enabled:true;key-pressed(e)=>{if e.text==Key.Return||e.text==" "{root.hit(); return accept;}return reject;}}
+    if keys.has-focus:Rectangle{background:transparent;border-radius:5px;border-color:Design.accent;border-width:1px;}
     area:=TouchArea{mouse-cursor:pointer;clicked=>{root.hit();}}
 }
-component SettingText inherits VerticalLayout {
-    in property <string> heading;
-    in property <string> detail;
-    spacing:3px; alignment:center; horizontal-stretch:1;
-    Text{text:root.heading;color:Design.ink;font-size:15px;overflow:elide;}
-    Text{text:root.detail;color:Design.muted;font-size:12px;overflow:elide;}
-}
 component Toggle inherits Rectangle {
-    in property <bool> checked;
+    in property <bool> checked; in property<string> caption;
+    in property <bool> interactive:true;
     callback hit();
-    width:40px;height:24px;border-radius:12px;background:root.checked ? Design.accent : Design.line;
-    accessible-role:button;accessible-label:root.checked ? "已启用" : "已关闭";
-    accessible-action-default=>{root.hit();}
-    Rectangle{x:root.checked ? 19px : 3px;y:3px;width:18px;height:18px;border-radius:9px;background:root.checked ? Design.accent-ink : Design.surface;animate x{duration:Design.fast;easing:ease-in-out;}}
-    animate background{duration:Design.fast;}
-    TouchArea{mouse-cursor:pointer;clicked=>{root.hit();}}
+    width:40px;height:24px;border-radius:12px;background:fx-background.value;
+    opacity:root.interactive?1.0:0.45;
+    accessible-role:button;accessible-enabled:root.interactive;accessible-label:root.caption+" · "+(!root.interactive?(Design.english?"Unavailable":(Design.traditional?"暫不可用":"暂不可用")):(root.checked ? (Design.english?"Enabled":(Design.traditional?"已啟用":"已启用")) : (Design.english?"Disabled":(Design.traditional?"已關閉":"已关闭"))));
+    accessible-action-default=>{if root.interactive {root.hit();}}
+    Rectangle{x:fx-x.value;y:3px;width:18px;height:18px;border-radius:9px;background:root.checked ? Design.accent-ink : (Design.dark?#c2c8d1:#687080);property<length> fx-source-x:root.checked ? 19px : 3px;fx-x:=Nudge{target:parent.fx-source-x;}}
+    property<color> fx-source-background:root.checked ? Design.accent : (Design.dark?#505662:#d9dde4);fx-background:=Tone{target:parent.fx-source-background;}
+    forward-focus:keys;
+    keys:=FocusScope{enabled:root.interactive;key-pressed(e)=>{if e.text==Key.Return||e.text==" "{root.hit();return accept;}return reject;}}
+    if keys.has-focus:Rectangle{background:transparent;border-radius:12px;border-width:1px;border-color:Design.accent;}
+    TouchArea{enabled:root.interactive;mouse-cursor:pointer;clicked=>{root.hit();}}
 }
+export global PickerState {
+    in-out property<int> owner:0;
+    in-out property<int> last-owner:0;
+    in-out property<int> result:-1;
+    in-out property<int> serial:0;
+    in-out property<int> selected:-1;
+    in-out property<string> title;
+    in-out property<string> query;
+    in-out property<[string]> choices;
+    pure callback filter([string],string)->[int];
+    out property<[int]> indices:self.filter(self.choices,self.query);
+    public function commit(index:int){ if index>=0 && index<self.choices.length { self.last-owner=self.owner; self.result=index;self.serial+=1;self.owner=0;} }
+}
+component ChoiceSurface inherits FocusScope {
+    property<int> page:0;property<string> query:PickerState.query;
+    changed query=>{root.page=0;}
+    function turn(delta:int){root.page=clamp(root.page+delta,0,max(0,ceil(PickerState.indices.length/7)-1));}
+    Rectangle{background:#00000055;}
+    TouchArea{clicked=>{PickerState.owner=0;}}
+    card:=Rectangle{
+        width:min(parent.width - 36px,375px);height:min(parent.height - 60px,100px+min(PickerState.choices.length,8)*36px + (PickerState.choices.length>9?44px:0px));
+        x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;
+        background:Design.surface;border-color:Design.active-border;border-width:1px;border-radius:9px;
+        TouchArea{ }
+        VerticalLayout{padding:12px;spacing:6px;
+            HorizontalLayout{height:32px;spacing:6px;
+                Text {text:PickerState.title;color:Design.ink;font-size:Design.body-size*1.12;vertical-alignment:center;horizontal-stretch:1;overflow:elide;}
+                Pill{width:56px;height:30px;quiet:true;label:Design.english?"Close":(Design.traditional?"關閉":"关闭");hit=>{PickerState.owner=0;}}
+            }
+            if PickerState.choices.length>9:Field{height:34px;text<=>PickerState.query;hint:Design.english?"Search fonts…":(Design.traditional?"搜尋字體…":"搜索字体…");accepted=>{if PickerState.indices.length==1{PickerState.commit(PickerState.indices[0]);}}}
+            body:=VerticalLayout{spacing:0px;alignment:start;vertical-stretch:1;
+                for row in min(7,max(0,PickerState.indices.length - root.page*7)):Rectangle{height:36px;
+                    property<int> choice:PickerState.indices[row+root.page*7];
+                    border-radius:5px;background:self.choice==PickerState.selected?Design.accent-soft:t.has-hover?Design.hover:transparent;
+                    accessible-role:button;accessible-label:PickerState.choices[self.choice];accessible-action-default=>{PickerState.commit(self.choice);}
+                    Text{x:9px;width:parent.width - 16px;text:PickerState.choices[parent.choice];font-family:Design.cjk-font;vertical-alignment:center;color:Design.ink;font-size:Design.body-size;overflow:elide;}
+                    forward-focus:row-focus;
+                    row-focus:=FocusScope{key-pressed(e)=>{if e.text==Key.Return||e.text==" "{PickerState.commit(parent.choice);return accept;}if e.text==Key.Escape{PickerState.owner=0;return accept;}return reject;}}
+                    t:=TouchArea{mouse-cursor:pointer;pointer-event(e)=>{if e.kind==PointerEventKind.down&&e.button==PointerEventButton.left{PickerState.commit(parent.choice);}}scroll-event(e)=>{if e.delta-y!=0px {root.turn(e.delta-y<0px?1:-1);return accept;}return reject;}}
+                }
+            }
+            if PickerState.indices.length>7:HorizontalLayout{height:28px;spacing:9px;alignment:center;
+                Pill{width:42px;height:28px;label:"‹";enabled:root.page>0;hit=>{root.turn(-1);}}
+                Text{text:(root.page+1)+" / "+ceil(PickerState.indices.length/7);color:Design.muted;vertical-alignment:center;horizontal-alignment:center;}
+                Pill{width:42px;height:28px;label:"›";enabled:(root.page+1)*7<PickerState.indices.length;hit=>{root.turn(1);}}
+            }
+            if PickerState.indices.length==0:Text{text:Design.english?"No matches":(Design.traditional?"沒有符合的項目":"没有匹配项");height:28px;color:Design.muted;}
+        }
+    }
+    init=>{root.focus();}
+    key-pressed(e)=>{if e.text==Key.Escape{PickerState.owner=0;return accept;}return reject;}
+}
+
+
+component ListPicker inherits Rectangle {
+    in property<int> picker-id;
+    property<int> last-serial:PickerState.serial;
+    changed last-serial=>{if PickerState.last-owner==root.picker-id {root.choose(PickerState.result);}}
+    function show-picker(){PickerState.choices=root.model;PickerState.title=root.caption;PickerState.query="";PickerState.selected=root.current-index;PickerState.owner=root.picker-id;}
+    in property<[string]> model;in-out property<int> current-index:0;callback chosen(int);in property<bool> heading:false;in property<string> display:"";in property<string> caption:Design.english?"Choose task list":(Design.traditional?"選擇清單":"选择清单");in property<bool> controlled:false;
+    function choose(index:int){if index>=0&&index<root.model.length{if !root.controlled{root.current-index=index;}root.chosen(index);}}
+    height:32px;border-radius:5px;border-width:1px;border-color:Design.line;background:fx-background.value;property<color> fx-source-background:picker_area.has-hover?Design.hover:Design.workspace;fx-background:=Tone{target:parent.fx-source-background;}
+    accessible-role:button;accessible-label:root.caption;
+    accessible-action-default=>{root.show-picker();}
+    HorizontalLayout{padding-left:9px;padding-right:9px;spacing:6px;
+        Text{text:root.display!=""?root.display:(root.current-index>=0&&root.current-index<root.model.length?root.model[root.current-index]:"");color:Design.ink;font-size:root.heading?18px*Design.font-factor:Design.body-size;horizontal-stretch:1;overflow:elide;vertical-alignment:center;}
+        Rectangle{width:14px;}
+    }
+    // Position against the actual button, not a layout child with no intrinsic height.
+    // Pixel segments also render on the software backend, where Path may be unavailable.
+    for k in 5:Rectangle{x:root.width - 21px + k*1px;y:root.height/2 - 2px + k*1px;width:1.8px;height:1.7px;background:Design.muted;}
+    for k in 4:Rectangle{x:root.width - 16px + k*1px;y:root.height/2 + 1px - k*1px;width:1.8px;height:1.7px;background:Design.muted;}
+    forward-focus:keys;
+    keys:=FocusScope{enabled:true;key-pressed(e)=>{if e.text==Key.Return||e.text==" "{root.show-picker(); return accept;}if e.text==Key.DownArrow{root.choose(min(root.model.length - 1,root.current-index+1));return accept;}if e.text==Key.UpArrow{root.choose(max(0,root.current-index - 1));return accept;}return reject;}}
+    if keys.has-focus:Rectangle{background:transparent;border-radius:5px;border-color:Design.accent;border-width:1px;}
+    picker_area:=TouchArea{mouse-cursor:pointer;clicked=>{root.show-picker();}}
+}
+component ListDetails inherits Rectangle {
+    in-out property<string> title;in-out property<string> date;in-out property<string> clock;in-out property<string> notes;
+    in property<[string]> categories;in-out property<int> category-index:0;
+    in property<bool> confirm-delete:false; in property<string> task-key;
+    changed task-key => { notes_view.viewport-y=0px; }
+    callback save();callback close();callback delete();
+    background:Design.workspace;
+    Rectangle{x:0px;width:1px;height:parent.height;background:Design.line;}
+    VerticalLayout{padding-left:15px;padding-right:2px;padding-top:4px;spacing:9px;
+        HorizontalLayout{height:25px;
+            Text{text:Design.english?"Task details":(Design.traditional?"任務詳細資訊":"任务详情");color:Design.muted;font-size:Design.caption-size;font-weight:Design.heading-weight;vertical-alignment:center;horizontal-stretch:1;}
+            Pill{label:"×";width:28px;height:25px;quiet:true;accessible-label:Design.english?"Close details":(Design.traditional?"關閉詳細資訊":"关闭详情");hit=>{root.close();}}
+        }
+        Field{height:34px;text<=>root.title;hint:Design.english?"Task title":(Design.traditional?"任務名稱":"任务名称");}
+        Text{text:Design.english?"Schedule":(Design.traditional?"時間安排":"时间安排");color:Design.muted;font-size:Design.caption-size;}
+        HorizontalLayout{height:31px;spacing:6px;
+            Field{text<=>root.date;content-font:Design.latin-font;hint:"YYYY-MM-DD";horizontal-stretch:1;}
+            Field{text<=>root.clock;content-font:Design.latin-font;hint:"HH:MM";horizontal-stretch:1;}
+        }
+        Text{text:Design.english?"List":(Design.traditional?"所屬清單":"所属清单");color:Design.muted;font-size:Design.caption-size;}
+        ListPicker{picker-id:1;model:root.categories;current-index<=>root.category-index;}
+        Text{text:Design.english?"Notes":(Design.traditional?"備註":"备注");color:Design.muted;font-size:Design.caption-size;}
+        // Keep notes in the inspector alone. Reserve room for the actions even
+        // when a note spans many screens; scrolling moves the text, not the form.
+        Rectangle{height:max(80px,min(235px,root.height*0.33));background:Design.surface;border-width:1px;border-color:note.has-focus?Design.accent:Design.line;border-radius:5px;clip:true;
+            notes_view:=ScrollView{x:7px;y:5px;width:parent.width - 14px;height:parent.height - 10px;
+                horizontal-scrollbar-policy:always-off;viewport-width:self.visible-width;
+                viewport-height:max(self.visible-height,note.preferred-height + 4px);
+                note:=TextInput{x:0px;y:1px;width:max(1px,notes_view.visible-width - 15px);height:max(notes_view.visible-height - 2px,self.preferred-height);
+                    text<=>root.notes;single-line:false;wrap:word-wrap;font-family:Design.cjk-font;color:Design.ink;font-size:Design.body-size;
+                    page-height:notes_view.visible-height;selection-background-color:Design.accent;selection-foreground-color:Design.accent-ink;
+                    accessible-label:Design.english?"Notes":(Design.traditional?"備註":"备注");
+                    cursor-position-changed(pos)=>{if self.has-focus {
+                        if pos.y + notes_view.viewport-y < 2px { notes_view.viewport-y=min(0px,max(notes_view.visible-height - notes_view.viewport-height,2px - pos.y)); }
+                        else if pos.y + notes_view.viewport-y + 2*Design.body-size > notes_view.visible-height { notes_view.viewport-y=min(0px,max(notes_view.visible-height - notes_view.viewport-height,notes_view.visible-height - pos.y - 2*Design.body-size)); }
+                    }}
+                }
+            }
+            if note.text=="":Text{x:7px;y:6px;text:Design.english?"Add a note…":(Design.traditional?"寫點備註…":"写点备注…");color:Design.faint;font-size:Design.body-size;}
+        }
+        HorizontalLayout{height:32px;spacing:6px;
+            Pill{label:root.confirm-delete?(Design.english?"Confirm":(Design.traditional?"確認刪除":"确认删除")):(Design.english?"Delete":(Design.traditional?"刪除":"删除"));width:Design.english?76px:72px;quiet:true;hit=>{root.delete();}}
+            Rectangle{horizontal-stretch:1;}
+            Pill{label:Design.english?"Save":"保存";width:62px;primary:true;hit=>{root.save();}}
+        }
+        Rectangle{vertical-stretch:1;}
+    }
+}
+// A setting owns one row; its label remains left aligned while controls form a
+// single right-hand group. Small windows retain category selection in a menu.
+component OptionRow inherits Rectangle {
+    in property<string> sample:"";in property<string> sample-font:Design.ui-font;in property<bool> cjk-sample:false;
+    in property<bool> fixed-detail:false; in property<string> name; in property<string> detail; in property<string> glyph;
+    min-height:max(62px,Design.body-size*3.9)+(root.sample!=""?25px*Design.font-factor:0px); border-radius:7px; border-width:1px; border-color:Design.line; background:Design.surface;
+    HorizontalLayout {padding:12px;spacing:12px;alignment:stretch;
+        Text{width:22px;vertical-alignment:center;horizontal-alignment:center;font-family:"Segoe Fluent Icons";font-size:17px*Design.font-factor;text:root.glyph;color:Design.muted;}
+        VerticalLayout {horizontal-stretch:1;alignment:center;spacing:2px;
+            Text{text:root.name;color:Design.ink;font-size:Design.body-size;overflow:elide;}
+            if root.detail!="":Text{text:root.detail;font-family:root.fixed-detail?Design.mono-font:Design.ui-font;color:Design.muted;font-size:Design.caption-size;wrap:word-wrap;overflow:elide;}
+            if root.sample!="":HorizontalLayout{height:19px;spacing:5px;alignment:start;
+                Text{text:root.sample;font-family:root.sample-font;color:Design.ink;font-size:Design.body-size;vertical-alignment:center;}
+                if root.cjk-sample:Text{text:Design.traditional?"日曆":"日历";font-family:Design.cjk-font;color:Design.ink;font-size:Design.body-size;vertical-alignment:center;}
+            }
+        }
+        HorizontalLayout {vertical-stretch:0;horizontal-stretch:0;alignment:end;spacing:6px;@children}
+    }
+}
+component CategoryButton inherits Rectangle{
+    in property<string> label;in property<string> glyph;in property<bool> active;callback chosen();
+    height:35px;border-radius:5px;background:root.active?Design.accent-soft:t.has-hover?Design.hover:transparent;
+    if root.active:Rectangle{x:0px;y:9px;width:3px;height:17px;border-radius:2px;background:Design.accent;}
+    HorizontalLayout{padding-left:9px;padding-right:6px;spacing:9px;
+        Text{width:18px;text:root.glyph;font-family:"Segoe Fluent Icons";font-size:15px*Design.font-factor;vertical-alignment:center;color:root.active?Design.accent:Design.muted;}
+        Text{text:root.label;font-size:Design.body-size;color:Design.ink;vertical-alignment:center;overflow:elide;horizontal-stretch:1;}
+    }
+    accessible-role:button;accessible-label:root.label;accessible-action-default=>{root.chosen();}
+    forward-focus:keys; keys:=FocusScope{key-pressed(e)=>{if e.text==Key.Return||e.text==" "{root.chosen();return accept;}return reject;}}
+    if keys.has-focus:Rectangle{background:transparent;border-radius:5px;border-color:Design.accent;border-width:1px;}
+    t:=TouchArea{mouse-cursor:pointer;clicked=>{root.chosen();}}
+}
+component SectionTitle inherits Text{color:Design.ink;font-size:Design.body-size*1.12;font-weight:600;height:32px;vertical-alignment:center;}
+
 export component DayWindow inherits Window {
-    title:"DoRelay · 任务接力"; background:Design.canvas; no-frame:true;
+    in property<bool> demo-mode:false;
+    title:root.demo-mode?(Design.english?"DoRelay · Demo":"DoRelay · 演示"):"DoRelay"; background:Design.canvas; no-frame:false;
     preferred-width:1000px;preferred-height:700px;min-width:790px;min-height:650px;
-    in-out property<bool> maximized:false;
-    callback window-minimize();callback window-maximize();callback window-drag();callback window-resize(int);
-    default-font-family:"Microsoft YaHei UI";default-font-size:14px;
+    default-font-family:Design.ui-font;default-font-size:Design.body-size;default-font-weight:400;
     in property <string> app-version; in property <string> month-label; in property <string> selected-label;
     in property <string> stats; in property <string> info;
     in property <string> main-label; in property <string> main-title;
@@ -190,301 +415,581 @@ export component DayWindow inherits Window {
     in property <bool> can-undo:false;in property <float> progress:0;
     in-out property <bool> settings-open:false;
     in-out property <int> view-kind:0;
+    private property <string> flashed-task:"";
+    public function pulse-task(id:string){if !Design.reduced-motion{root.flashed-task=id;row-pulse.restart();}}
+    // Preferences are stored centrally; these are projections of the persisted choices.
+    in property<int> lang-mode:0; in property<int> theme-mode:0;
+    in property<int> ui-scale-percent:100; in property<int> base-font-size:14;
+    in property<int> animation-fps:60; in property<int> motion-speed-choice:2;
+    in property<bool> autostart:false; in property<string> chosen-font;
+    in property<[string]> font-families; in property<[string]> mono-families; in property<string> chosen-mono-font; callback choose-mono-font(string); in property<string> diagnostics-text;
+    callback choose-font(string); callback about-action(string);
+    pure callback matches-query(string,string) -> bool;
+    in-out property<bool> about-open:false; in-out property<int> settings-section:0; private property<length> settings-anchor-1:100000px;private property<length> settings-anchor-2:100000px;
+    private property<length> settings-anchor-3:100000px;private property<length> settings-anchor-4:100000px;
+    out property<length> settings-offset:max(0px,-root.settings-viewport-y);
+    out property<int> settings-active-section:settings-offset+2px>=settings-anchor-4?4:settings-offset+2px>=settings-anchor-3?3:settings-offset+2px>=settings-anchor-2?2:settings-offset+2px>=settings-anchor-1?1:0;
+    in-out property<length> settings-viewport-y:0px;
+    callback seek-settings-scroll(length,length,int,int);
+    callback cancel-settings-scroll();
+    in-out property<string> settings-query:""; in-out property<bool> diagnostics-open:false; in-out property<bool> motion-sample-on:false;
+    property <[string]> section-names:[Design.english?"Language & appearance":(Design.traditional?"語言與外觀":"语言与外观"), Design.english?"Startup & background":(Design.traditional?"啟動與背景":"启动与后台"), Design.english?"Motion & performance":(Design.traditional?"動畫與效能":"动画与性能"), Design.english?"Tasks & reminders":(Design.traditional?"任務與提醒":"任务与提醒"), Design.english?"Data & updates":(Design.traditional?"資料與更新":"数据与更新")];
+    property <[string]> section-glyphs:["","","","",""];
+    property <[string]> section-keywords:["Interface language 介面語言 界面语言 English System follow Auto 简体中文 繁體中文 英语 跟随系统 跟隨系統 Theme 主題 主题 system default light dark mode 跟随系统 跟隨系統 浅色 淺色 深色 accent color colour swatches 主题色 主題色 颜色 顏色 调色 調色 Interface scale 介面縮放 界面缩放 zoom size display dpi 缩放 縮放 显示比例 顯示比例 Font size 字體大小 字体大小 text size base 字号 字號 Interface font 介面字體 界面字体 family typeface 字体 字體 Monospace font 等寬字體 等宽字体 typeface 等宽 等寬", "Launch at sign-in 開機自啟 开机自启 autostart background startup 开机启动 登入 自启 自啟 Floating today list 今日清單浮窗 今日清单浮窗 edge panel dock 浮动窗口 浮動視窗 Hide the handle 吸附時完全隱藏 吸附时完全隐藏 dock hide 隐藏 隱藏", "Interface animations 介面動畫 界面动画 animation easing curve 动效 動效 曲线 曲線 Animation frame rate 動畫影格率 动画帧率 fps frames 帧率 幀率 影格率 Animation speed 動畫速度 动画速度  Hardware acceleration 硬體加速 硬件加速 GPU 图形 圖形 软件渲染 軟體繪圖 Motion preview 動畫預覽 动画预览 ", "Show completed tasks 顯示已完成任務 显示已完成任务  Default snooze 預設延後時間 默认推迟时间 ", "User data folder 使用者資料夾 用户数据目录 database storage path 本地数据 本機資料 路径 路徑 Automatically check for updates 自動檢查更新 自动检查更新 version release 版本更新 檢查更新"];
+    pure function show-option(index:int,terms:string)->bool {return root.settings-query==""||root.matches-query(root.section-names[index]+" "+terms,root.settings-query);}
+    pure function show-section(index:int)->bool { return root.settings-query==""||root.matches-query(root.section-names[index]+" "+root.section-keywords[index],root.settings-query); }
+    function go-settings(about:bool){root.about-open=about;root.settings-open=true;root.enter-page();}
+
+    row-pulse:=Timer{interval:Design.smooth;running:root.flashed-task!="";triggered=>{root.flashed-task="";}}
+    private property <bool> page-arriving:false;
+    function enter-page(){ if !Design.reduced-motion {root.page-arriving=true;page_timer.restart();} }
+    changed active-list-id=>{root.editing-group=false;root.list-rename-open=false;}
+    changed view-kind => {root.year-hovered="";root.enter-page();}
+    changed settings-open => {root.cancel-settings-scroll();root.year-hovered="";root.enter-page();}
+    page_timer:=Timer{interval:16ms;running:root.page-arriving;triggered=>{root.page-arriving=false;}}
     in property <string> calendar-heading;in property <string> calendar-note;
-    in property <[WeekCell]> week-cells;in property <[MonthDay]> month-days;in property <[YearMonth]> year-months;
+    in property <[WeekCell]> week-cells;in property <[WeekRow]> week-rows;in property <[MonthDay]> month-days;in property <[MonthBlock]> month-blocks;in property <[YearMonth]> year-months;in property <[YearRow]> year-rows;
     in-out property <string> custom-hex;in property <string> current-hex;
     in-out property<bool> picker-open:false;
     in-out property<float> red:89;in-out property<float> green:103;in-out property<float> blue:182;
     callback apply-rgb(float,float,float);
     callback open-view(int);callback shift-view(int);callback open-month(string);callback apply-accent(string);
     in property <bool> show-completed:true;
+    in property <bool> edge-enabled:false;
+    in property <bool> edge-fully-hidden:false;
+    in property <int> renderer-mode:0;
+    in-out property <length> scroll-offset:0px;
+    in-out property <length> month-offset:-1072px;
+    in property <string> year-selected;
+    in-out property <string> year-hovered:"";
+    in-out property <string> year-hover-month:"";
+    callback month-recenter(int);callback pick-year-day(string,int,int);
     in property <int> snooze-minutes:10;
-    in property <string> snooze-label:"推迟 10 分钟";
+    in property <string> snooze-label:(Design.english?"Snooze 10 min":(Design.traditional?"延後 10 分鐘":"推迟 10 分钟"));
     callback change-preference(string,int);
     callback begin-edit(string,string);callback save-edit(string,string,string,string,string);
     callback cancel-edit();callback undo-edit();
     function submit(){if root.edit-id!=""{root.save-edit(root.edit-id,root.edit-rev,root.draft-title,root.draft-date,root.draft-time);}else{root.add(root.draft-title,root.draft-time);}}
     callback add(string,string); callback toggle(string,string,bool);
-    callback select-day(string);callback month-shift(int);callback today();
+    callback select-day(string);callback select-week-day(string);callback select-month-day(string);callback month-shift(int);callback today();
+    in property<bool> sidebar-collapsed:false;
+    out property<length> sidebar-visible-width:sidebar.width;
+    property<bool> sidebar-calendar:!root.sidebar-collapsed&&!root.settings-open&&root.view-kind<4;
+    property<bool> sidebar-lists:!root.sidebar-collapsed&&!root.settings-open&&root.view-kind==4;
+    property<bool> adding-list:false;
+    property<bool> editing-group:false;
+    in property<bool> auto-check-updates:false;
+    in-out property<int> update-state:0;
+    in-out property<string> update-version:"";
+    in-out property<bool> update-preview:false;
+    in property <string> data-directory; in property <bool> can-move-data; callback open-data-folder(); callback move-data-folder();
+    callback check-updates();callback open-releases();
+    in property <[UiList]> lists;
+    in property <[UiListTask]> list-tasks;
+    in property <[string]> list-names;
+    in-out property <string> active-list-id;
+    in property <string> active-list-name;in property <string> active-list-revision;
+    in property <bool> active-list-inbox:true;
+    in property <int> active-list-pending:0;in property <int> active-list-total:0;
+    in-out property<string> list-new-name;in-out property<string> list-new-task;
+    in-out property<bool> list-rename-open:false;in-out property<bool> list-delete-confirm:false;
+    in-out property<string> list-rename-text;
+    in-out property<string> list-edit-id;in-out property<string> list-edit-revision;
+    in-out property<string> list-edit-title;in-out property<string> list-edit-date;
+    in-out property<string> list-edit-clock;in-out property<string> list-edit-notes;
+    in-out property<int> list-edit-category:0;in-out property<bool> list-task-delete-confirm:false;
+    callback list-select(string);callback list-create(string);callback list-rename(string);callback list-delete();
+    callback list-add-task(string);callback list-toggle(string,string,bool);callback list-open-task(string,string);
+    callback list-save-task(string,string,string,string,string,int);callback list-delete-task(string,string);
+    function submit-list-edit(){root.list-save-task(root.list-edit-id,root.list-edit-revision,root.list-edit-title,root.list-edit-date,root.list-edit-clock,root.list-edit-category);}
+
     callback hide-panel();callback quit();callback refresh();callback hotkey();
     Rectangle{
-        y:root.entered || Design.reduced-motion ? 0px : 8px;width:root.width;height:root.height;
-        animate y{duration:Design.smooth;easing:ease-in-out;}
+        width:root.width;height:root.height;
         HorizontalLayout{spacing:0px;
-            Rectangle{width:194px;background:Design.sidebar;
+            sidebar:=Rectangle{
+                property<length> target-width:root.sidebar-collapsed?56px:194px;
+                property<length> moving-width:fx-moving-width.value;
+                property<length> fx-source-moving-width:self.target-width;fx-moving-width:=Slide{target:parent.fx-source-moving-width;}
+                width:Design.reduced-motion?self.target-width:self.moving-width;background:Design.sidebar;clip:true;
                 VerticalLayout{padding:12px;spacing:7px;
-                    HorizontalLayout{height:38px;spacing:9px;
-                        Rectangle{width:28px;height:28px;border-radius:7px;background:Design.button-fill;
-                            y:5px;Text{text:"D";font-size:17px;color:Design.accent-ink;horizontal-alignment:center;vertical-alignment:center;}
-                            Rectangle{x:20px;y:6px;width:3px;height:3px;border-radius:2px;background:Design.accent-ink;}
-                        }
-                        Text{text:"DoRelay";font-size:17px;color:Design.ink;vertical-alignment:center;horizontal-stretch:1;}
+                    VerticalLayout{spacing:3px;
+                    NavItem{compact:true;width:32px;label:root.sidebar-collapsed?(Design.english?"Expand sidebar":(Design.traditional?"展開側欄":"展开侧栏")):(Design.english?"Collapse sidebar":(Design.traditional?"收起側欄":"收起侧栏"));icon:"fold";hit=>{root.change-preference("sidebar_collapsed",root.sidebar-collapsed?0:1);}}
+                        NavItem{compact:root.sidebar-collapsed;label:(Design.english?"Today":"今日");icon:"today";active:!root.settings-open&&root.view-kind==0;hit=>{root.open-view(0);}}
+                        NavItem{compact:root.sidebar-collapsed;label:(Design.english?"Week":(Design.traditional?"本週":"本周"));icon:"week";active:!root.settings-open&&root.view-kind==1;hit=>{root.open-view(1);}}
+                        NavItem{compact:root.sidebar-collapsed;label:(Design.english?"Month":(Design.traditional?"月曆":"月历"));icon:"month";active:!root.settings-open&&root.view-kind==2;hit=>{root.open-view(2);}}
+                        NavItem{compact:root.sidebar-collapsed;label:(Design.english?"Year":(Design.traditional?"年曆":"年历"));icon:"year";active:!root.settings-open&&root.view-kind==3;hit=>{root.open-view(3);}}
+                        NavItem{compact:root.sidebar-collapsed;label:Design.english?"Lists":(Design.traditional?"清單":"清单");icon:"lists";active:!root.settings-open&&root.view-kind==4;hit=>{root.open-view(4);}}
+                        NavItem{compact:root.sidebar-collapsed;label:Design.english?"Daily habits":(Design.traditional?"每日任務":"每日任务");icon:"habits";active:!root.settings-open&&root.view-kind==5;hit=>{root.open-view(5);}}
                     }
                     Rectangle{height:1px;background:Design.line;}
-                    Text{text:"日程";font-size:11px;color:Design.muted;}
-                    VerticalLayout{spacing:3px;
-                        NavItem{label:"今日";icon:"today";active:!root.settings-open&&root.view-kind==0;hit=>{root.open-view(0);}}
-                        NavItem{label:"本周";icon:"week";active:!root.settings-open&&root.view-kind==1;hit=>{root.open-view(1);}}
-                        NavItem{label:"月历";icon:"month";active:!root.settings-open&&root.view-kind==2;hit=>{root.open-view(2);}}
-                        NavItem{label:"年历";icon:"year";active:!root.settings-open&&root.view-kind==3;hit=>{root.open-view(3);}}
-                    }
-                    HorizontalLayout{height:32px;spacing:2px;
-                        Text{text:root.month-label;color:Design.ink;font-size:16px;vertical-alignment:center;horizontal-stretch:1;}
+                    if root.sidebar-calendar:HorizontalLayout{height:32px;spacing:2px;
+                        Text{text:root.month-label;color:Design.ink;font-size:16px*Design.font-factor;vertical-alignment:center;horizontal-stretch:1;}
                         Pill{label:"‹";width:29px;quiet:true;hit=>{root.settings-open=false;root.month-shift(-1);}}
                         Pill{label:"›";width:29px;quiet:true;hit=>{root.settings-open=false;root.month-shift(1);}}
                     }
-                    HorizontalLayout{height:16px;for n in ["一","二","三","四","五","六","日"]:Text{text:n;color:Design.muted;font-size:11px;horizontal-alignment:center;horizontal-stretch:1;}}
-                    Rectangle{height:150px;
+                    if root.sidebar-calendar:HorizontalLayout{height:16px;for n in [(Design.english?"M":"一"),(Design.english?"T":"二"),(Design.english?"W":"三"),(Design.english?"T":"四"),(Design.english?"F":"五"),(Design.english?"S":"六"),(Design.english?"S":"日")]:Text{text:n;color:Design.muted;font-size:Design.caption-size;horizontal-alignment:center;horizontal-stretch:1;}}
+                    if root.sidebar-calendar:Rectangle{height:150px;
                         for c in root.days:Rectangle{
                             x:c.col*(parent.width/7);y:c.row*25px;width:parent.width/7;height:24px;
                             border-radius:7px;background:c.selected ? Design.accent : (tap.has-hover ? Design.hover : transparent);
                             border-color:Design.accent;border-width:c.current&&!c.selected?1px:0px;
-                            Text{text:c.day;color:c.selected ? Design.accent-ink : c.active-month ? Design.ink : Design.faint;horizontal-alignment:center;vertical-alignment:center;font-size:12px;}
+                            Text{text:c.day;font-family:Design.latin-font;color:c.selected ? Design.accent-ink : c.active-month ? Design.ink : Design.faint;horizontal-alignment:center;vertical-alignment:center;font-size:12px*Design.font-factor;}
                             if c.marked:Rectangle{width:3px;height:3px;x:(parent.width - self.width)/2;y:20px;border-radius:2px;background:c.selected?Design.accent-ink:Design.accent;}
-                            tap:=TouchArea{mouse-cursor:pointer;clicked=>{root.settings-open=false;root.select-day(c.iso);}}
+                            tap:=TouchArea{mouse-cursor:pointer;clicked=>{root.settings-open=false;if root.view-kind==2{root.select-month-day(c.iso);}else if root.view-kind==1{root.select-week-day(c.iso);}else{root.select-day(c.iso);}}}
                         }
                     }
-                    Rectangle{vertical-stretch:1;}
-                    NavItem{label:"设置";icon:"settings";active:root.settings-open;hit=>{root.settings-open=true;}}
+                    if root.sidebar-lists:VerticalLayout{spacing:4px;vertical-stretch:1;
+                        HorizontalLayout{height:30px;spacing:3px;
+                            Text{text:Design.english?"My lists":(Design.traditional?"我的清單":"我的清单");color:Design.muted;font-size:Design.caption-size;horizontal-stretch:1;vertical-alignment:center;}
+                            if !root.active-list-inbox:Pill{label:"···";quiet:true;width:25px;height:26px;accessible-label:Design.english?"Manage this list":(Design.traditional?"管理目前清單":"管理当前清单");hit=>{root.editing-group=!root.editing-group;}}
+                            Pill{label:root.adding-list?"×":"+";quiet:true;width:25px;height:26px;accessible-label:Design.english?"New list":(Design.traditional?"新建清單":"新建清单");hit=>{root.adding-list=!root.adding-list;}}
+                        }
+                        if root.adding-list:HorizontalLayout{height:31px;spacing:3px;
+                            Field{text<=>root.list-new-name;hint:Design.english?"List name":(Design.traditional?"清單名稱":"清单名称");horizontal-stretch:1;accepted=>{root.list-create(root.list-new-name);if root.list-new-name==""{root.adding-list=false;}}}
+                            Pill{label:"+";width:27px;primary:true;hit=>{root.list-create(root.list-new-name);if root.list-new-name==""{root.adding-list=false;}}}
+                        }
+                                    list_categories:=ListView{horizontal-scrollbar-policy:always-off;vertical-stretch:1;
+                                        for l in root.lists:Rectangle{height:32px;width:max(1px,list_categories.visible-width - 12px);border-radius:5px;background:cat-feedback.value;
+                                            property<color> fx-source-background:l.id==root.active-list-id?Design.accent-soft:cat_tap.has-hover||cat-keys.has-focus?Design.hover:transparent;cat-feedback:=Tone{target:parent.fx-source-background;}
+                                            accessible-role:button;accessible-label:l.name;accessible-action-default=>{root.list-select(l.id);}
+                                            if l.id==root.active-list-id:Rectangle{x:0px;y:8px;width:2px;height:18px;border-radius:1px;background:Design.accent;}
+                                            HorizontalLayout{padding-left:9px;padding-right:7px;spacing:5px;
+                                                Rectangle{width:8px;Rectangle{y:(parent.height - 8px)/2;width:8px;height:8px;border-radius:l.inbox?2px:4px; background:l.id==root.active-list-id?Design.accent:transparent;border-width:1px;border-color:l.id==root.active-list-id?Design.accent:Design.faint;}}
+                                                 Text{text:l.inbox?(Design.english?"Inbox":(Design.traditional?"收件匣":"收集箱")):l.name;font-family:l.inbox?Design.ui-font:Design.cjk-font;color:Design.ink;font-size:Design.body-size;font-weight:l.id==root.active-list-id&&Design.english?600:400;vertical-alignment:center;horizontal-stretch:1;overflow:elide;}
+                                                if l.pending>0:Text{text:l.pending;font-family:Design.latin-font;color:l.id==root.active-list-id?Design.accent:Design.muted;font-size:Design.caption-size;vertical-alignment:center;}
+                                            }
+                                            forward-focus:cat-keys;
+                                            cat-keys:=FocusScope{key-pressed(e)=>{if e.text==Key.Return||e.text==" "{root.list-select(l.id);return accept;}return reject;}}
+                                            cat_tap:=TouchArea{mouse-cursor:pointer;clicked=>{root.list-select(l.id);}}
+                                        }
+                                    }
+                                    if !root.active-list-inbox && root.editing-group:VerticalLayout{spacing:5px;
+                                        if root.list-rename-open:HorizontalLayout{height:30px;spacing:3px;
+                                            Field{text<=>root.list-rename-text;hint:Design.english?"Rename":"重命名";accepted=>{root.list-rename(root.list-rename-text);}}
+                                            Pill{label:"✓";width:27px;primary:true;hit=>{root.list-rename(root.list-rename-text);}}
+                                        }
+                                        HorizontalLayout{height:30px;spacing:3px;
+                                            Pill{label:Design.english?"Rename":"改名";width:62px;quiet:true;hit=>{root.list-rename-text=root.active-list-name;root.list-rename-open=!root.list-rename-open;}}
+                                            Pill{label:root.list-delete-confirm?(Design.english?"Confirm":(Design.traditional?"確認":"确认")):(Design.english?"Delete":(Design.traditional?"刪除":"删除"));width:58px;quiet:true;hit=>{root.list-delete();}}
+                                        }
+                                        Text{height:17px;vertical-stretch:0;opacity:root.list-delete-confirm?1:0;text:Design.english?"Tasks move to Inbox":(Design.traditional?"任務移至收件匣":"任务移至收集箱");color:Design.muted;font-size:10px*Design.font-factor;wrap:word-wrap;}
+                                    }
+
+                    }
+                    if !root.sidebar-lists:Rectangle{vertical-stretch:1;}
+                    if root.demo-mode&&!root.sidebar-collapsed:Rectangle{height:26px;border-radius:5px;background:Design.accent-soft;
+                        Text{text:Design.english?"Demo · sample data":(Design.traditional?"示範 · 範例資料":"演示 · 示例数据");font-size:Design.caption-size;color:Design.accent;horizontal-alignment:center;vertical-alignment:center;}
+                    }
+
+                    NavItem{compact:root.sidebar-collapsed;label:(Design.english?"Settings":(Design.traditional?"設定":"设置"));icon:"settings";active:root.settings-open&&!root.about-open;hit=>{root.go-settings(false);}}
+                    NavItem{compact:root.sidebar-collapsed;label:(Design.english?"About":(Design.traditional?"關於":"关于"));icon:"about";active:root.settings-open&&root.about-open;hit=>{root.go-settings(true);}}
                 }
             }
             Rectangle{
-                Rectangle{x:0px;y:7px;width:parent.width - 7px;height:parent.height - 14px;border-radius:10px;background:Design.workspace;border-width:1px;border-color:Design.line;
-                VerticalLayout{padding:18px;spacing:9px;
-                    HorizontalLayout{height:32px;spacing:8px;
-                        Rectangle{horizontal-stretch:1;height:32px;
-                            Text{x:0;width:parent.width;horizontal-alignment:left;text:root.settings-open?"偏好设置":root.view-kind==0?"任务 / 日程":root.view-kind==1?"日历 / 周视图":root.view-kind==2?"日历 / 月视图":"日历 / 年视图";color:Design.muted;font-size:12px;vertical-alignment:center;}
-                            TouchArea{pointer-event(event)=>{if event.kind==PointerEventKind.down&&event.button==PointerEventButton.left{root.window-drag();}}}
-                        }
-                        WindowControl{label:"–";description:"最小化";hit=>{root.window-minimize();}}
-                        WindowControl{label:root.maximized?"❐":"□";description:"最大化或还原";hit=>{root.window-maximize();}}
-                        WindowControl{label:"×";description:"关闭面板";danger:true;hit=>{root.hide-panel();}}
-                    }
+                Rectangle{x:0px;y:8px;width:parent.width - 8px;height:parent.height - 16px;border-radius:10px;background:Design.workspace;border-width:1px;border-color:Design.line;}
+                Rectangle{x:0px;y:8px;width:parent.width - 8px;height:parent.height - 16px;background:transparent;clip:true;
+                page-travel:=Slide{target:root.page-arriving&&!Design.reduced-motion?9px:0px;}
+                VerticalLayout{x:0px;y:root.page-arriving&&!Design.reduced-motion?9px:page-travel.value;width:parent.width;height:parent.height;padding:18px;spacing:9px;
                     if !root.settings-open&&root.view-kind==0:VerticalLayout{spacing:9px;
                         HorizontalLayout{height:34px;spacing:9px;
-                            Text{text:root.selected-label;font-size:24px;color:Design.ink;vertical-alignment:center;horizontal-stretch:1;overflow:elide;}
-                            Pill{label:"撤销修改";width:78px;height:26px;quiet:true;enabled:root.can-undo;hit=>{root.undo-edit();}}
+                            Text{text:root.selected-label;font-size:Design.heading-size;font-weight:Design.heading-weight;color:Design.ink;vertical-alignment:center;horizontal-stretch:1;overflow:elide;}
+                            Pill{label:(Design.english?"Undo":(Design.traditional?"撤銷修改":"撤销修改"));width:78px;height:26px;quiet:true;enabled:root.can-undo;hit=>{root.undo-edit();}}
                         }
                         HorizontalLayout{height:22px;spacing:9px;
-                            Text{text:root.stats;color:Design.muted;font-size:12px;vertical-alignment:center;}
+                            Text{text:root.stats;color:Design.muted;font-size:12px*Design.font-factor;vertical-alignment:center;}
                             Rectangle{width:86px;y:9px;height:4px;border-radius:2px;background:Design.line;
-                                Rectangle{x:0;height:parent.height;width:parent.width*root.progress;background:Design.accent;border-radius:2px;animate width{duration:Design.smooth;easing:ease-out;}}
+                                Rectangle{x:0;height:parent.height;width:fx-width.value;background:Design.accent;border-radius:2px;property<length> fx-source-width:parent.width*root.progress;fx-width:=Slide{target:parent.fx-source-width;}}
                             }
                             Rectangle{horizontal-stretch:1;}
                         }
                         Rectangle{height:42px;border-radius:6px;background:Design.section;border-color:Design.line;border-width:1px;
                             HorizontalLayout{padding:4px;spacing:6px;
-                                Text{text:root.edit-id!=""?"✎":"+";font-size:20px;color:Design.accent;width:24px;horizontal-alignment:center;vertical-alignment:center;}
-                                Field{flat:true;text<=>root.draft-title;hint:root.edit-id!=""?"修改任务":"添加任务…";horizontal-stretch:1;accepted=>{root.submit();}}
-                                if root.edit-id!="":Field{text<=>root.draft-date;hint:"YYYY-MM-DD";width:106px;accepted=>{root.submit();}}
-                                Field{text<=>root.draft-time;hint:"HH:MM 或区间";width:125px;accepted=>{root.submit();}}
-                                if root.edit-id!="":Pill{label:"取消";width:45px;height:32px;quiet:true;hit=>{root.cancel-edit();}}
-                                Pill{label:root.edit-id!=""?"保存":"添加";primary:true;width:55px;height:32px;hit=>{root.submit();}}
+                                Text{text:root.edit-id!=""?"✎":"+";font-size:20px*Design.font-factor;color:Design.accent;width:24px;horizontal-alignment:center;vertical-alignment:center;}
+                                Field{flat:true;text<=>root.draft-title;hint:root.edit-id!=""?(Design.english?"Edit task":(Design.traditional?"修改任務":"修改任务")):(Design.english?"Add task...":(Design.traditional?"新增任務…":"添加任务…"));horizontal-stretch:1;accepted=>{root.submit();}}
+                                if root.edit-id!="":Field{text<=>root.draft-date;content-font:Design.latin-font;hint:"YYYY-MM-DD";width:106px;accepted=>{root.submit();}}
+                                Field{text<=>root.draft-time;content-font:Design.latin-font;hint:(Design.english?"HH:MM or range":(Design.traditional?"HH:MM 或區間":"HH:MM 或区间"));width:125px;accepted=>{root.submit();}}
+                                if root.edit-id!="":Pill{label:(Design.english?"Cancel":"取消");width:Design.english?58px:45px;height:32px;quiet:true;hit=>{root.cancel-edit();}}
+                                Pill{label:root.edit-id!=""?(Design.english?"Save":"保存"):(Design.english?"Add":"添加");primary:true;width:55px;height:32px;hit=>{root.submit();}}
                             }
                         }
                         if root.is-empty:Rectangle{vertical-stretch:1;
                             VerticalLayout{alignment:center;spacing:6px;
-                                Text{text:root.hidden-completed>0?"待办已清空":"这一天还没有任务";font-size:17px;color:Design.ink;horizontal-alignment:center;}
-                                Text{text:root.hidden-completed>0?"可以休息一下。":"在上方添加任务，或让 AI 为你安排。";font-size:12px;color:Design.muted;horizontal-alignment:center;}
-                                if root.hidden-completed>0:Pill{label:"显示已完成";quiet:true;width:110px;hit=>{root.change-preference("show_completed",1);}}
+                                Text{text:root.hidden-completed>0?(Design.english?"All tasks done":(Design.traditional?"待辦已清空":"待办已清空")):(Design.english?"No tasks for this day":(Design.traditional?"這一天還沒有任務":"这一天还没有任务"));font-size:17px*Design.font-factor;color:Design.ink;horizontal-alignment:center;}
+                                Text{text:root.hidden-completed>0?(Design.english?"Take a break.":"可以休息一下。"):(Design.english?"Add a task above or ask AI to plan your day.":(Design.traditional?"在上方新增任務，或讓 AI 為你安排。":"在上方添加任务，或让 AI 为你安排。"));font-size:12px*Design.font-factor;color:Design.muted;horizontal-alignment:center;}
+                                if root.hidden-completed>0:Pill{label:(Design.english?"Show completed":(Design.traditional?"顯示已完成":"显示已完成"));quiet:true;width:110px;hit=>{root.change-preference("show_completed",1);}}
                             }
                         }
-                        if !root.is-empty:ScrollView{vertical-stretch:1;
-                            VerticalLayout{spacing:0px;
-                                for t[i] in root.tasks:VerticalLayout{spacing:0px;
+                        if !root.is-empty:today_list:=ListView{vertical-stretch:1;horizontal-scrollbar-policy:always-off;
+                                for t[i] in root.tasks:VerticalLayout{width:today_list.visible-width - 18px;spacing:0px;height:37px+((i==0||i==root.pending-count)?29px:0px);
                                     if i==0||i==root.pending-count:Rectangle{height:29px;background:Design.section;border-radius:3px;
                                         HorizontalLayout{padding-left:8px;padding-right:7px;spacing:8px;
-                                            Text{text:t.done?"已完成":"待办任务";font-size:12px;color:Design.ink;vertical-alignment:center;}
-                                            Text{text:t.done?root.completed-count:root.pending-count;font-size:11px;color:Design.muted;vertical-alignment:center;}
+                                            Text{text:t.done?(Design.english?"Completed":"已完成"):(Design.english?"Pending":(Design.traditional?"待辦任務":"待办任务"));font-size:12px*Design.font-factor;color:Design.ink;vertical-alignment:center;}
+                                            Text{text:t.done?root.completed-count:root.pending-count;font-family:Design.latin-font;font-size:Design.caption-size;color:Design.muted;vertical-alignment:center;}
                                             Rectangle{horizontal-stretch:1;}
-                                            if !t.done&&root.hidden-completed>0:Pill{label:"显示已完成";width:92px;height:25px;quiet:true;hit=>{root.change-preference("show_completed",1);}}
+                                            if !t.done&&root.hidden-completed>0:Pill{label:(Design.english?"Show completed":(Design.traditional?"顯示已完成":"显示已完成"));width:92px;height:25px;quiet:true;hit=>{root.change-preference("show_completed",1);}}
                                         }
                                     }
                                     Rectangle{height:37px;border-radius:3px;background:t.id-text==root.edit-id||t.id-text==root.main-id?Design.accent-soft:transparent;
                                         if t.id-text==root.main-id:Rectangle{x:0px;y:5px;width:2px;height:27px;border-radius:1px;background:Design.accent;}
                                         HorizontalLayout{padding-left:3px;padding-right:5px;spacing:7px;
                                             TaskCheck{done:t.done;hit=>{root.toggle(t.id-text,t.rev-text,!t.done);}}
-                                            Text{text:t.clock==""?"全天":t.clock;font-size:11px;color:t.done?Design.faint:t.clock==""?Design.muted:Design.accent;width:106px;vertical-alignment:center;overflow:elide;}
+                                            Text{text:t.clock==""?(Design.english?"All day":"全天"):t.clock;font-family:t.clock!=""?Design.latin-font:Design.ui-font;font-size:Design.caption-size;color:t.done?Design.faint:t.clock==""?Design.muted:Design.accent;width:106px;vertical-alignment:center;overflow:elide;}
                                             Rectangle{horizontal-stretch:1;background:title_hit.has-hover?Design.hover:transparent;border-radius:4px;
-                                                Text{x:0px;width:parent.width;text:t.title;color:t.done?Design.muted:Design.ink;font-size:13px;horizontal-alignment:left;vertical-alignment:center;overflow:elide;}
+                                                Text{x:0px;width:parent.width;text:t.title;font-family:Design.cjk-font;color:t.done?Design.muted:Design.ink;font-size:Design.body-size;horizontal-alignment:left;vertical-alignment:center;overflow:elide;}
                                                 title_hit:=TouchArea{mouse-cursor:pointer;clicked=>{root.begin-edit(t.id-text,t.rev-text);}}
                                             }
-                                            if t.id-text==root.main-id:Text{text:"当前";font-size:11px;color:Design.accent;vertical-alignment:center;}
-                                            if t.id-text==root.main-id&&!t.done:Pill{label:"推迟 "+root.snooze-minutes+" 分";width:76px;height:30px;quiet:true;hit=>{root.snooze-focus(t.id-text,t.rev-text);}}
-                                            if !t.done:Pill{label:root.pin-id==t.id-text?"取消主线":"主线";width:62px;height:30px;quiet:true;hit=>{if root.pin-id==t.id-text{root.clear-priority(root.focus-rev);}else{root.pin-task(t.id-text,t.rev-text,root.focus-rev);}}}
+                                            if t.id-text==root.main-id:Text{text:(Design.english?"Now":(Design.traditional?"目前":"当前"));font-size:Design.caption-size;color:Design.accent;vertical-alignment:center;}
+                                            if t.id-text==root.main-id&&!t.done:Pill{label:(Design.english?"Snooze ":(Design.traditional?"延後 ":"推迟 "))+root.snooze-minutes+(Design.english?" min":" 分");width:76px;height:30px;quiet:true;hit=>{root.snooze-focus(t.id-text,t.rev-text);}}
+                                            if !t.done:Pill{label:root.pin-id==t.id-text?(Design.english?"Unpin":(Design.traditional?"取消主線":"取消主线")):(Design.english?"Pin":(Design.traditional?"主線":"主线"));width:62px;height:30px;quiet:true;hit=>{if root.pin-id==t.id-text{root.clear-priority(root.focus-rev);}else{root.pin-task(t.id-text,t.rev-text,root.focus-rev);}}}
                                             if t.done:Rectangle{width:62px;background:transparent;}
-                                            Pill{label:"编辑";width:40px;height:30px;quiet:true;hit=>{root.begin-edit(t.id-text,t.rev-text);}}
+                                            Pill{label:(Design.english?"Edit":(Design.traditional?"編輯":"编辑"));width:40px;height:30px;quiet:true;hit=>{root.begin-edit(t.id-text,t.rev-text);}}
                                         }
                                         Rectangle{x:8px;y:parent.height - 1px;width:parent.width - 16px;height:1px;background:Design.line;}
                                     }
                                 }
-                            }
                         }
                     }
-                    if !root.settings-open&&root.view-kind!=0:VerticalLayout{spacing:9px;
+                    if !root.settings-open&&root.view-kind>=1&&root.view-kind<=3:VerticalLayout{spacing:9px;
                         HorizontalLayout{height:42px;spacing:7px;
-                            Text{text:root.calendar-heading;color:Design.ink;font-size:23px;vertical-alignment:center;horizontal-stretch:1;}
+                            if root.view-kind==3:Text{text:root.calendar-heading;width:94px;color:Design.ink;font-size:Design.heading-size;font-weight:Design.heading-weight;vertical-alignment:center;}
+                            if root.view-kind!=3:Text{text:root.calendar-heading;color:Design.ink;font-size:Design.heading-size;font-weight:Design.heading-weight;vertical-alignment:center;horizontal-stretch:1;}
                             Pill{label:"‹";width:34px;hit=>{root.shift-view(-1);}}
-                            Pill{label:"今天";width:62px;hit=>{root.open-view(root.view-kind);}}
-                            Pill{label:"›";width:34px;hit=>{root.shift-view(1);}}
+                            if root.view-kind==3:Pill{label:"›";width:34px;hit=>{root.shift-view(1);}}
+                            if root.view-kind==3:Rectangle{horizontal-stretch:1;}
+                            Pill{label:root.view-kind==3?(Design.english?"This year":"本年"):(Design.english?"Today":"今天");width:root.view-kind==3&&Design.english?78px:62px;hit=>{root.today();}}
+                            if root.view-kind!=3:Pill{label:"›";width:34px;hit=>{root.shift-view(1);}}
                         }
-                        Text{text:root.calendar-note;color:Design.muted;font-size:12px;}
+                        Text{text:root.calendar-note;color:Design.muted;font-size:12px*Design.font-factor;}
+                        // An event opens in this week, not on a different page. Keep the
+                        // editor outside the scrolling task grid and retain the seven columns.
+                        if root.view-kind==1 && root.edit-id!="":Rectangle{height:41px;border-radius:6px;background:Design.section;border-width:1px;border-color:Design.line;
+                            HorizontalLayout{padding:4px;spacing:5px;
+                                Field{flat:true;text<=>root.draft-title;hint:Design.english?"Task title":(Design.traditional?"任務名稱":"任务名称");horizontal-stretch:1;accepted=>{root.submit();}}
+                                Field{text<=>root.draft-date;content-font:Design.latin-font;hint:"YYYY-MM-DD";width:105px;accepted=>{root.submit();}}
+                                Field{text<=>root.draft-time;content-font:Design.latin-font;hint:"HH:MM";width:115px;accepted=>{root.submit();}}
+                                Pill{label:Design.english?"Cancel":"取消";width:60px;quiet:true;hit=>{root.cancel-edit();}}
+                                Pill{label:Design.english?"Save":"保存";width:58px;primary:true;hit=>{root.submit();}}
+                            }
+                        }
                         if root.view-kind==1:VerticalLayout{spacing:0px;vertical-stretch:1;
-                            for day in root.week-cells:Rectangle{border-radius:3px;background:day.current?Design.accent-soft:area.has-hover?Design.hover:Design.workspace; Rectangle{x:0px;y:parent.height - 1px;width:parent.width;height:1px;background:Design.line;}
-                                HorizontalLayout{padding:10px;spacing:12px;
-                                    VerticalLayout{width:86px;spacing:3px;alignment:center;
-                                        Text{text:day.weekday;color:day.current?Design.accent:Design.muted;font-size:12px;}
-                                        Text{text:day.day;color:Design.ink;font-size:16px;}
+                            // Seven fixed day columns; only visible task rows are instantiated.
+                            HorizontalLayout{height:60px;spacing:2px;padding-right:14px;
+                                for day in root.week-cells:Rectangle{width:(parent.width - 26px)/7;border-radius:5px;
+                                    background:day.selected?Design.accent-soft:header_tap.has-hover?Design.hover:Design.section;
+                                    border-width:day.selected||day.current?1px:0px;border-color:day.selected?Design.accent:Design.active-border;
+                                    VerticalLayout{padding:5px;spacing:2px;
+                                        Text{text:day.weekday;font-size:12px*Design.font-factor;color:day.current?Design.accent:Design.muted;horizontal-alignment:center;}
+                                        Text{text:day.day;font-size:15px*Design.font-factor;color:Design.ink;horizontal-alignment:center;overflow:elide;}
+                                        Text{text:day.count;font-size:10px*Design.font-factor;color:Design.muted;horizontal-alignment:center;}
                                     }
-                                    Rectangle{width:1px;background:Design.line;}
-                                    Text{text:day.summary;color:Design.ink;font-size:12px;overflow:elide;vertical-alignment:center;horizontal-stretch:1;}
-                                    Text{text:day.count;color:Design.muted;font-size:11px;vertical-alignment:center;}
-                                    Text{text:"›";color:Design.muted;font-size:17px;vertical-alignment:center;}
-                                }
-                                area:=TouchArea{mouse-cursor:pointer;clicked=>{root.select-day(day.iso);}}
-                            }
-                        }
-                        if root.view-kind==2:VerticalLayout{spacing:5px;vertical-stretch:1;
-                            HorizontalLayout{height:23px;for n in ["一","二","三","四","五","六","日"]:Text{text:n;color:Design.muted;font-size:12px;horizontal-alignment:center;vertical-alignment:center;horizontal-stretch:1;}}
-                            Rectangle{vertical-stretch:1;
-                                for d in root.month-days:Rectangle{
-                                    x:d.col*parent.width/7;y:d.row*parent.height/6;width:parent.width/7 - 1px;height:parent.height/6 - 1px;border-radius:3px;
-                                    background:d.current?Design.accent-soft:month_tap.has-hover?Design.hover:Design.workspace;border-color:d.selected?Design.accent:Design.line;border-width:d.selected?1.4px:1px;
-                                    opacity:d.active-month?1:0.48;
-                                    VerticalLayout{padding:7px;spacing:3px;
-                                        HorizontalLayout{height:18px;spacing:3px;
-                                            Text{text:d.day;color:d.current?Design.accent:Design.ink;font-size:13px;horizontal-stretch:1;}
-                                            Text{text:d.count;color:Design.muted;font-size:10px;horizontal-alignment:right;}
-                                        }
-                                        Text{text:d.summary;color:Design.muted;font-size:11px;wrap:word-wrap;overflow:elide;vertical-stretch:1;}
-                                    }
-                                    month_tap:=TouchArea{mouse-cursor:pointer;clicked=>{root.select-day(d.iso);}}
+                                    header_tap:=TouchArea{mouse-cursor:pointer;clicked=>{root.select-week-day(day.iso);}}
                                 }
                             }
-                        }
-                        if root.view-kind==3:Rectangle{vertical-stretch:1;
-                            for m in root.year-months:Rectangle{
-                                x:m.col*parent.width/4;y:m.row*parent.height/3;width:parent.width/4 - 6px;height:parent.height/3 - 6px;border-radius:5px;
-                                background:m.current?Design.accent-soft:year_tap.has-hover?Design.hover:Design.workspace;border-color:m.current?Design.active-border:Design.line;border-width:1px;
-                                VerticalLayout{padding:8px;spacing:4px;
-                                    HorizontalLayout{height:20px;spacing:3px;
-                                        Text{text:m.label;color:Design.ink;font-size:15px;horizontal-stretch:1;}
-                                        Text{text:m.count;color:Design.muted;font-size:10px;vertical-alignment:center;}
-                                    }
-                                    Rectangle{height:1px;background:Design.line;}
-                                    Rectangle{vertical-stretch:1;
-                                        for d in m.days:Rectangle{x:d.col*parent.width/7;y:d.row*parent.height/6;width:parent.width/7;height:parent.height/6;
-                                            Text{text:d.label;color:d.current?Design.accent:Design.ink;font-size:10px;horizontal-alignment:center;vertical-alignment:center;}
-                                            if d.marked:Rectangle{x:(parent.width - 3px)/2;y:parent.height - 3px;width:3px;height:3px;border-radius:2px;background:Design.accent;}
+                            if root.week-rows.length==0:Rectangle{vertical-stretch:1;
+                                Text{text:(Design.english?"No tasks this week":(Design.traditional?"本週暫無任務":"本周暂无任务"));color:Design.muted;font-size:14px*Design.font-factor;horizontal-alignment:center;vertical-alignment:center;}
+                            }
+                            if root.week-rows.length>0:week_list:=ListView{vertical-stretch:1;horizontal-scrollbar-policy:always-off;
+                                scrolled=>{root.scroll-offset=self.viewport-y;}
+                                for row in root.week-rows:Rectangle{height:65px;width:week_list.visible-width - 14px;
+                                    HorizontalLayout{spacing:2px;padding-top:3px;padding-bottom:2px;
+                                        for t in row.cells:Rectangle{clip:true;border-radius:4px;width:(parent.width - 12px)/7;
+                                            background:t.id-text==""?transparent:t.done?Design.section:Design.surface;
+                                            if t.id-text!="":VerticalLayout{padding:4px;spacing:1px;
+                                                HorizontalLayout{height:22px;spacing:2px;
+                                                    TaskCheck{done:t.done;width:21px;height:22px;hit=>{root.toggle(t.id-text,t.rev-text,!t.done);}}
+                                                    Text{text:t.clock==""?(Design.english?"All day":"全天"):t.clock;font-family:t.clock!=""?Design.latin-font:Design.ui-font;font-size:10px*Design.font-factor;color:t.done?Design.faint:Design.accent;overflow:elide;vertical-alignment:center;horizontal-stretch:1;}
+                                                }
+                                                Rectangle{vertical-stretch:1;background:wtitle.has-hover?Design.hover:transparent;
+                                                    Text{x:0;width:parent.width;height:parent.height;text:t.title;font-family:Design.cjk-font;font-size:12px*Design.font-factor;color:t.done?Design.muted:Design.ink;wrap:word-wrap;overflow:elide;vertical-alignment:top;}
+                                                    wtitle:=TouchArea{mouse-cursor:pointer;clicked=>{root.select-week-day(t.iso);root.begin-edit(t.id-text,t.rev-text);}}
+                                                }
+                                            }
+                                            Rectangle{x:parent.width - 1px;y:0px;width:1px;height:parent.height;background:Design.line;}
                                         }
                                     }
                                 }
-                                year_tap:=TouchArea{mouse-cursor:pointer;clicked=>{root.open-month(m.iso);}}
+                            }
+                        }
+                        if root.view-kind==2:VerticalLayout{spacing:4px;vertical-stretch:1;
+                            HorizontalLayout{height:26px;padding-right:18px;for n in [Design.english?"M":"一",Design.english?"T":"二",Design.english?"W":"三",Design.english?"T":"四",Design.english?"F":"五",Design.english?"S":"六",Design.english?"S":"日"]:Text{text:n;color:Design.muted;font-size:12px*Design.font-factor;horizontal-alignment:center;vertical-alignment:center;horizontal-stretch:1;}}
+                            // Fixed five-month viewport; avoid initial virtual-list anchor resets.
+                            month_list:=ScrollView{vertical-stretch:1;horizontal-scrollbar-policy:always-off;
+                                viewport-width:self.visible-width;viewport-height:2680px;
+                                viewport-y <=> root.month-offset;
+                                scrolled=>{
+                                    root.scroll-offset=self.viewport-y;
+                                    if self.viewport-y<=-1608px{root.month-recenter(1);}else if self.viewport-y>=-536px{root.month-recenter(-1);}
+                                }
+                                for m[i] in root.month-blocks:Rectangle{
+                                    x:0px;y:i*536px;height:536px;width:month_list.visible-width - 18px;
+                                    // Only create nearby cells. Position labels directly, without opacity layers.
+                                    if i*536px+536px+root.month-offset>=-80px && i*536px+root.month-offset<=month_list.visible-height+80px:Rectangle{
+                                        Rectangle{x:0px;y:0px;width:parent.width;height:32px;border-radius:5px;background:m.current?Design.accent-soft:Design.section;
+                                            Text{x:10px;y:0px;width:parent.width - 20px;height:parent.height;text:m.label;font-size:16px*Design.font-factor;color:m.current?Design.accent:Design.ink;vertical-alignment:center;}
+                                        }
+                                        Rectangle{x:0px;y:37px;width:parent.width;height:489px;
+                                            for d in m.days:Rectangle{
+                                                x:d.col*parent.width/7;y:d.row*parent.height/6;width:parent.width/7 - 1px;height:parent.height/6 - 1px;border-radius:3px;clip:true;
+                                                background:!d.active-month?Design.workspace:d.current?Design.accent-soft:month_tap.has-hover?Design.hover:Design.workspace;
+                                                border-color:d.active-month&&d.selected?Design.accent:Design.line;border-width:d.active-month&&d.selected?1.4px:1px;
+                                                Text{x:7px;y:6px;width:max(18px,parent.width - 40px);height:20px;text:d.active-month?d.day:"";font-family:Design.latin-font;color:d.current?Design.accent:Design.ink;font-size:Design.body-size;vertical-alignment:center;}
+                                                Text{x:parent.width - 35px;y:6px;width:28px;height:20px;text:d.active-month?d.count:"";color:Design.muted;font-size:10px*Design.font-factor;horizontal-alignment:right;vertical-alignment:center;overflow:elide;}
+                                                Text{x:7px;y:29px;width:max(0px,parent.width - 14px);height:max(0px,parent.height - 36px);text:d.active-month?d.summary:"";font-family:Design.cjk-font;color:Design.muted;font-size:Design.caption-size;wrap:word-wrap;overflow:elide;vertical-alignment:top;}
+                                                month_tap:=TouchArea{enabled:d.active-month;mouse-cursor:pointer;clicked=>{if d.active-month {root.select-month-day(d.iso);}}}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if root.view-kind==3:year_list:=ListView{vertical-stretch:1;horizontal-scrollbar-policy:always-off;
+                            scrolled=>{root.scroll-offset=self.viewport-y;}
+                            // Four virtualized rows of three months. Empty dates do not create controls.
+                            for yr in root.year-rows:Rectangle{height:204px;width:year_list.visible-width - 14px;
+                                HorizontalLayout{padding-bottom:6px;spacing:7px;
+                                    for m in yr.months:Rectangle{horizontal-stretch:1;min-width:0px;border-radius:6px;
+                                        background:m.current?Design.accent-soft:Design.workspace;
+                                        border-color:m.current?Design.active-border:Design.line;border-width:1px;
+                                        VerticalLayout{padding:8px;spacing:4px;
+                                            HorizontalLayout{height:24px;spacing:3px;
+                                                Text{text:m.label;color:Design.ink;font-size:15px*Design.font-factor;horizontal-stretch:1;}
+                                                Text{text:m.count;color:Design.muted;font-size:Design.caption-size;vertical-alignment:center;}
+                                            }
+                                            HorizontalLayout{height:17px;for n in [(Design.english?"M":"一"),(Design.english?"T":"二"),(Design.english?"W":"三"),(Design.english?"T":"四"),(Design.english?"F":"五"),(Design.english?"S":"六"),(Design.english?"S":"日")]:Text{text:n;color:Design.faint;font-size:10px*Design.font-factor;horizontal-alignment:center;horizontal-stretch:1;}}
+                                            Rectangle{height:1px;background:Design.line;}
+                                            grid:=Rectangle{vertical-stretch:1;
+                                                property<int> hover-col:floor(day_hit.mouse-x/max(1px,grid.width/7));
+                                                property<int> hover-row:floor(day_hit.mouse-y/max(1px,grid.height/6));
+                                                property<int> hover-index:day_hit.has-hover&&grid.hover-col>=0&&grid.hover-col<7&&grid.hover-row>=0&&grid.hover-row<6&&m.days.length>0?grid.hover-row*7+grid.hover-col - (m.days[0].row*7+m.days[0].col):-1;
+                                                property<bool> valid-hover:grid.hover-index>=0&&grid.hover-index<m.days.length;
+                                                function sync-hover(){
+                                                    if grid.valid-hover {root.year-hover-month=m.iso;root.year-hovered=m.days[grid.hover-index].iso;}
+                                                    else if root.year-hover-month==m.iso {root.year-hovered="";root.year-hover-month="";}
+                                                }
+                                                changed hover-index=>{grid.sync-hover();}
+                                                for d in m.days:Rectangle{x:d.col*parent.width/7+1px;y:d.row*parent.height/6+1px;width:parent.width/7 - 2px;height:parent.height/6 - 2px;border-radius:5px;
+                                                    property<bool> selected:d.iso==root.year-selected;
+                                                    property<bool> hovered:day_hit.has-hover&&d.row==grid.hover-row&&d.col==grid.hover-col;
+                                                    background:self.selected?Design.accent:self.hovered?Design.hover:transparent;
+                                                    border-width:d.current&&!self.selected?1px:0px;border-color:Design.accent;
+                                                    Text{text:d.label;font-family:Design.latin-font;color:parent.selected?Design.accent-ink:d.current?Design.accent:Design.ink;font-size:12px*Design.font-factor;horizontal-alignment:center;vertical-alignment:center;}
+                                                    if d.marked:Rectangle{x:(parent.width - self.width)/2;y:parent.height - 3px;width:3px;height:3px;border-radius:1.5px;background:parent.selected?Design.accent-ink:Design.accent;}
+                                                }
+                                                day_hit:=TouchArea{x:0px;y:0px;width:parent.width;height:parent.height;mouse-cursor:grid.valid-hover?pointer:default;
+                                                    changed has-hover=>{grid.sync-hover();}
+                                                    pointer-event(e)=>{if e.kind==PointerEventKind.move{grid.sync-hover();}}
+                                                    clicked=>{if grid.valid-hover {root.pick-year-day(m.iso,grid.hover-row,grid.hover-col);}}
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                    if root.settings-open:VerticalLayout{spacing:13px;
-                        Text{text:"设置";font-size:23px;color:Design.ink;}
-                        Text{text:"根据自己的节奏，调整 DoRelay。修改立即保存。";font-size:13px;color:Design.muted;}
-                        ScrollView{vertical-stretch:1;
-                            VerticalLayout{spacing:8px;
-                                Text{text:"外观";font-size:12px;color:Design.muted;}
-                                Rectangle{background:Design.surface;border-width:1px;border-color:Design.line;border-radius:11px;height:root.picker-open?325px:205px;
-                                    VerticalLayout{padding:10px;spacing:7px;
-                                        HorizontalLayout{height:40px;spacing:8px;
-                                            SettingText{heading:"界面主题";detail:"选择舒适的颜色模式";}
-                                            Pill{label:"浅色";primary:!Design.dark;width:55px;hit=>{root.change-preference("dark",0);}}
-                                            Pill{label:"深色";primary:Design.dark;width:55px;hit=>{root.change-preference("dark",1);}}
+                    if !root.settings-open&&root.view-kind==5:DailyPage{english:Design.english;traditional:Design.traditional;ink:Design.ink;muted:Design.muted;line:Design.line;surface:Design.surface;accent:Design.accent;accent-text:Design.accent-ink;hover:Design.hover;font-factor:Design.font-factor;cjk-font:Design.cjk-font;}
+                    if !root.settings-open&&root.view-kind==4:board:=Rectangle{
+                        vertical-stretch:1;
+                        property<bool> split:self.width>=650px;
+                        property<length> detail-target:self.split?min(310px,max(250px,self.width*0.32)):self.width;
+                        property<length> detail-width:fx-detail-width.value;
+                        property<length> fx-source-detail-width:root.list-edit-id!=""?self.detail-target:0px;fx-detail-width:=Slide{target:parent.fx-source-detail-width;}
+                        Rectangle{x:0px;y:0px;width:board.split?max(160px,board.width - board.detail-width):board.width;height:board.height;clip:true;
+                            VerticalLayout{padding-right:board.split&&board.detail-width>0px?12px:0px;spacing:9px;
+                                HorizontalLayout{height:38px;spacing:9px;
+                                    if root.sidebar-collapsed:ListPicker{picker-id:2;width:min(240px,parent.width - 85px);height:35px;model:root.list-names;heading:true;display:root.active-list-inbox?(Design.english?"Inbox":(Design.traditional?"收件匣":"收集箱")):root.active-list-name;chosen(i)=>{if i>=0&&i<root.lists.length{root.list-select(root.lists[i].id);}}}
+                                    if root.sidebar-collapsed:Rectangle{horizontal-stretch:1;}
+                                    if !root.sidebar-collapsed:Text{text:root.active-list-inbox?(Design.english?"Inbox":(Design.traditional?"收件匣":"收集箱")):root.active-list-name;font-family:root.active-list-inbox?Design.ui-font:Design.cjk-font;font-size:Design.heading-size;font-weight:Design.heading-weight;color:Design.ink;horizontal-stretch:1;overflow:elide;vertical-alignment:center;}
+                                    Text{text:root.active-list-pending+(Design.english?" open":(Design.traditional?" 項待辦":" 项待办"));color:Design.muted;font-size:Design.caption-size;vertical-alignment:center;}
+                                }
+                                Rectangle{height:37px;background:Design.surface;border-radius:7px;border-width:1px;border-color:fx-border-color.value;property<color> fx-source-border-color:quick-input.focused?Design.accent:Design.line;fx-border-color:=Tone{target:parent.fx-source-border-color;}
+                                    HorizontalLayout{padding:3px;spacing:4px;
+                                        Pill{label:"+";width:28px;height:29px;quiet:true;accessible-label:Design.english?"Add task":(Design.traditional?"新增任務":"添加任务");hit=>{if root.list-new-task!=""{root.list-add-task(root.list-new-task);}else{quick-input.focus();}}}
+                                        quick-input:=Field{height:29px;text<=>root.list-new-task;flat:true;hint:Design.english?"Add a task, then press Enter":(Design.traditional?"新增任務，按 Enter 儲存":"添加任务，回车保存");horizontal-stretch:1;accepted=>{root.list-add-task(root.list-new-task);}}
+                                    }
+                                }
+                                if root.list-tasks.length==0:Rectangle{vertical-stretch:1;
+                                    VerticalLayout{alignment:center;spacing:8px;
+                                        Text{text:Design.english?"Nothing here yet":(Design.traditional?"這個清單還是空的":"这个清单还是空的");font-size:17px*Design.font-factor;color:Design.ink;horizontal-alignment:center;}
+                                        Text{text:Design.english?"Add your first task above.":(Design.traditional?"在上方輸入第一項任務。":"在上方输入第一项任务。");font-size:Design.caption-size;color:Design.muted;horizontal-alignment:center;}
+                                    }
+                                }
+                                if root.list-tasks.length>0:tasks_list:=ListView{vertical-stretch:1;horizontal-scrollbar-policy:always-off;
+                                    for t[i] in root.list-tasks:item:=Rectangle{
+                                        property<bool> section:i==0||(i==root.active-list-pending&&t.done);
+                                        property<length> head:self.section?26px:0px;
+                                        height:48px+self.head;width:max(1px,tasks_list.visible-width - 13px);
+                                        if item.section:Text{x:5px;y:0px;height:item.head;text:t.done?(Design.english?"Completed":"已完成"):(Design.english?"To do":(Design.traditional?"待辦":"待办"));color:Design.muted;font-size:Design.caption-size;vertical-alignment:center;}
+                                        Rectangle{x:0px;y:item.head;height:48px;width:parent.width;border-radius:6px;background:task-feedback.value;property<color> fx-source-background:t.id==root.list-edit-id||t.id==root.flashed-task?Design.accent-soft:row_tap.has-hover||task-keys.has-focus?Design.hover:transparent;task-feedback:=Tone{target:parent.fx-source-background;}
+                                            Rectangle{x:0px;y:(parent.height - self.height)/2;width:2px;height:fx-height.value;border-radius:1px;background:Design.accent;property<length> fx-source-height:t.id==root.list-edit-id?16px:0px;fx-height:=Nudge{target:parent.fx-source-height;}}
+                                            HorizontalLayout{padding-left:4px;padding-right:7px;spacing:6px;
+                                                Rectangle{width:28px;TaskCheck{x:0px;y:(parent.height - self.height)/2;done:t.done;hit=>{root.list-toggle(t.id,t.revision,!t.done);}}}
+                                                Rectangle{horizontal-stretch:1;
+                                                    // A task row never measures or paints its notes.
+                                                    // The date gets a bounded trailing slot; only the title elides.
+                                                    clip:true;
+                                                    property<length> meta-width:t.date==""?0px:min(meta.preferred-width,self.width*0.52);
+                                                    Text{x:0px;y:0px;height:parent.height;width:max(0px,parent.width - parent.meta-width - (t.date==""?0px:8px));text:t.title;wrap:no-wrap;overflow:elide;vertical-alignment:center;font-family:Design.cjk-font;color:t.done?Design.muted:Design.ink;font-size:Design.body-size;}
+                                                    meta:=Text{x:parent.width - parent.meta-width;y:0px;height:parent.height;width:parent.meta-width;text:t.date+(t.date!=""&&t.clock!=""?"  "+t.clock:"");wrap:no-wrap;overflow:elide;horizontal-alignment:right;vertical-alignment:center;font-family:Design.latin-font;color:t.id==root.list-edit-id?Design.accent:Design.muted;font-size:Design.caption-size;}
+                                                    accessible-role:button;accessible-label:t.title;accessible-action-default=>{root.list-open-task(t.id,t.revision);}
+                                                    forward-focus:task-keys;
+                                                    task-keys:=FocusScope{key-pressed(e)=>{if e.text==Key.Return{root.list-open-task(t.id,t.revision);return accept;}return reject;}}
+                                                    row_tap:=TouchArea{mouse-cursor:pointer;clicked=>{root.list-open-task(t.id,t.revision);}}
+                                                }
+                                            }
+                                            Rectangle{x:37px;y:parent.height - 1px;width:max(0px,parent.width - 45px);height:1px;background:Design.line;}
                                         }
-                                        Rectangle{height:1px;background:Design.line;}
-                                        SettingText{heading:"主题色";detail:"选择预设颜色，或输入任意十六进制颜色";}
-                                        HorizontalLayout{height:32px;spacing:6px;
-                                            Swatch{fill:#5967b6;rgb:5859254;active:root.current-hex=="#5967B6";hit(v)=>{root.change-preference("accent_rgb",v);}}
+                                    }
+                                }
+                            }
+                        }
+                        if board.detail-width>0px:Rectangle{x:board.width - board.detail-width;width:board.detail-width;height:board.height;clip:true;background:Design.workspace;
+                            TouchArea{} // The narrow detail sheet must not pass clicks through to tasks.
+                            ListDetails{task-key:root.list-edit-id;x:0px;y:0px;width:board.detail-target;height:parent.height;title<=>root.list-edit-title;date<=>root.list-edit-date;clock<=>root.list-edit-clock;notes<=>root.list-edit-notes;categories:root.list-names;category-index<=>root.list-edit-category;confirm-delete:root.list-task-delete-confirm;save=>{root.submit-list-edit();}close=>{root.list-edit-id="";root.list-task-delete-confirm=false;}delete=>{root.list-delete-task(root.list-edit-id,root.list-edit-revision);}}
+                        }
+                    }
+if root.settings-open&&!root.about-open:VerticalLayout{spacing:10px;Text{text:(Design.english?"Settings":(Design.traditional?"設定":"设置"));font-size:Design.heading-size;font-weight:Design.heading-weight;color:Design.ink;}
+settings-body:=HorizontalLayout{spacing:14px;
+    // Section locations come from the actual layout, including wrapped strings,
+    // custom fonts, DPI and the expanded accent editor. Never guess row heights.
+    property<int> requested:0;
+    property<bool> anchors-dirty:true;
+    // Never write scroll-spy state while Slint is computing child origins.
+    // At first paint, custom typography or a size change may re-enter that layout.
+    Timer{running:settings-body.anchors-dirty;interval:16ms;triggered=>{
+        settings-body.anchors-dirty=false;
+        root.settings-anchor-1=s1.y;root.settings-anchor-2=s2.y;
+        root.settings-anchor-3=s3.y;root.settings-anchor-4=s4.y;
+    }}
+    property<length> limit:max(0px,settings-scroll.viewport-height - settings-scroll.visible-height);
+    pure function offset(i:int)->length {return i==4?s4.y:i==3?s3.y:i==2?s2.y:i==1?s1.y:s0.y;}
+    function begin-seek(i:int) {
+        self.requested=i;
+        root.settings-anchor-1=s1.y;root.settings-anchor-2=s2.y;
+        root.settings-anchor-3=s3.y;root.settings-anchor-4=s4.y;
+        let target = -min(self.limit,max(0px,self.offset(i)));
+        root.seek-settings-scroll(settings-scroll.viewport-y,target,Design.animation-speed,root.animation-fps);
+    }
+    function choose-section(i:int) {
+        root.cancel-settings-scroll();
+        self.requested=i;
+        root.settings-section=i;
+        if root.settings-query!="" {
+            root.settings-query=""; self.pending-seek=i;
+        } else { self.begin-seek(i); }
+    }
+    property<string> query:root.settings-query;
+    changed query=>{root.cancel-settings-scroll();settings-scroll.viewport-y=0px;}
+    property<int> pending-seek:-1;
+    property<int> external-section:root.settings-section;
+    changed external-section=>{if self.requested!=self.external-section {self.pending-seek=self.external-section;}}
+    init=>{if root.settings-section!=0 {self.pending-seek=root.settings-section;}}
+    Timer{running:settings-body.pending-seek>=0;interval:12ms;triggered=>{
+        let i=settings-body.pending-seek;settings-body.pending-seek=-1;settings-body.begin-seek(i);
+    }}
+if settings-body.width>735px:VerticalLayout{width:Design.english?204px:157px;spacing:5px;
+Field{text<=>root.settings-query;hint:(Design.english?"Search settings":(Design.traditional?"搜尋設定":"搜索设置"));height:34px;}
+for nm[i] in root.section-names:CategoryButton{label:nm;glyph:root.section-glyphs[i];active:root.settings-query==""&&root.settings-active-section==i;chosen=>{settings-body.choose-section(i);}}
+Rectangle{vertical-stretch:1;}}
+VerticalLayout{spacing:5px;
+if settings-body.width<=735px:HorizontalLayout{height:34px;spacing:8px;ListPicker{picker-id:3;controlled:true;width:178px;model:root.section-names;current-index:root.settings-active-section;caption:(Design.english?"Settings category":(Design.traditional?"設定分類":"设置分类"));chosen(i)=>{settings-body.choose-section(i);}}Field{text<=>root.settings-query;hint:(Design.english?"Search settings":(Design.traditional?"搜尋設定":"搜索设置"));horizontal-stretch:1;}}
+settings-scroll:=ScrollView{vertical-stretch:1;horizontal-scrollbar-policy:always-off;
+    // This callback is emitted for user scrolling (wheel, touch, scrollbar),
+    // not assignments. The user can interrupt an in-flight category jump.
+    viewport-y <=> root.settings-viewport-y;
+    scrolled=>{root.cancel-settings-scroll();}
+VerticalLayout{width:settings-scroll.visible-width - 18px;spacing:8px;padding-bottom:9px;
+s0:=VerticalLayout{visible:root.show-section(0);spacing:5px;SectionTitle{text:root.section-names[0];}
+if root.show-option(0,"Interface language 介面語言 界面语言 English System follow Auto 简体中文 繁體中文 英语 跟随系统 跟隨系統"):OptionRow{glyph:"";name:(Design.english?"Interface language":(Design.traditional?"介面語言":"界面语言"));detail:(Design.english?"The default follows Windows.":(Design.traditional?"預設隨 Windows 顯示語言切換。":"默认随 Windows 显示语言切换。"));for opt[i] in [(Design.english?"System":(Design.traditional?"跟隨系統":"跟随系统")),"简体中文","繁體中文","English"]:Pill{label:opt;label-font:i==1||i==2?Design.cjk-font:Design.ui-font;width:72px;height:32px;primary:root.lang-mode==i;hit=>{root.change-preference("lang_mode",i);}}}
+if root.show-option(0,"Theme 主題 主题 system default light dark mode 跟随系统 跟隨系統 浅色 淺色 深色"):OptionRow{glyph:"";name:(Design.english?"Theme":(Design.traditional?"主題":"主题"));detail:(Design.english?"Follow Windows or choose an appearance.":(Design.traditional?"沿用系統明暗，或單獨指定。":"沿用系统明暗，或单独指定。"));Pill{label:(Design.english?"System":(Design.traditional?"跟隨系統":"跟随系统"));width:77px;height:32px;primary:root.theme-mode==0;hit=>{root.change-preference("theme_mode",0);}}Pill{label:(Design.english?"Light":(Design.traditional?"淺色":"浅色"));width:51px;height:32px;primary:root.theme-mode==1;hit=>{root.change-preference("theme_mode",1);}}Pill{label:(Design.english?"Dark":"深色");width:51px;height:32px;primary:root.theme-mode==2;hit=>{root.change-preference("theme_mode",2);}}}
+if root.show-option(0,"accent color colour swatches 主题色 主題色 颜色 顏色 调色 調色"):Rectangle{background:Design.surface;border-radius:7px;border-color:Design.line;border-width:1px;height:root.picker-open?229px:78px;VerticalLayout{padding:10px;spacing:4px;Text{text:(Design.english?"Accent color":(Design.traditional?"主題色":"主题色"));color:Design.ink;font-size:Design.body-size;}HorizontalLayout{spacing:5px;height:30px;                                            Swatch{fill:#5967b6;rgb:5859254;active:root.current-hex=="#5967B6";hit(v)=>{root.change-preference("accent_rgb",v);}}
                                             Swatch{fill:#4b88c9;rgb:4950217;active:root.current-hex=="#4B88C9";hit(v)=>{root.change-preference("accent_rgb",v);}}
                                             Swatch{fill:#aa597f;rgb:11164031;active:root.current-hex=="#AA597F";hit(v)=>{root.change-preference("accent_rgb",v);}}
                                             Swatch{fill:#c58a56;rgb:12946006;active:root.current-hex=="#C58A56";hit(v)=>{root.change-preference("accent_rgb",v);}}
                                             Swatch{fill:#787782;rgb:7894914;active:root.current-hex=="#787782";hit(v)=>{root.change-preference("accent_rgb",v);}}
-                                            Rectangle{horizontal-stretch:1;}
-                                            Pill{label:"自定义";width:62px;quiet:true;hit=>{root.picker-open=!root.picker-open;}}
-                                            Swatch{fill:Design.chosen-color;active:true;rgb:0;hit=>{root.picker-open=!root.picker-open;}}
-                                            Field{text<=>root.custom-hex;hint:"#RRGGBB";width:98px;accepted=>{root.apply-accent(root.custom-hex);}}
-                                            Pill{label:"应用";width:52px;primary:true;hit=>{root.apply-accent(root.custom-hex);}}
-                                        }
-                                        if root.picker-open:VerticalLayout{height:110px;spacing:4px;
+                                            Rectangle{horizontal-stretch:1;}Pill{label:(Design.english?"Custom…":(Design.traditional?"自訂…":"自定义…"));width:86px;height:32px;quiet:true;hit=>{root.picker-open=!root.picker-open;}}}if root.picker-open:HorizontalLayout{height:28px;spacing:6px;Text{text:"HEX";color:Design.muted;font-size:Design.caption-size;vertical-alignment:center;}Rectangle{horizontal-stretch:1;}                                            Field{text<=>root.custom-hex;content-font:Design.latin-font;hint:"#RRGGBB";width:98px;accepted=>{root.apply-accent(root.custom-hex);}}
+                                            Pill{label:(Design.english?"Apply":(Design.traditional?"套用":"应用"));width:52px;primary:true;hit=>{root.apply-accent(root.custom-hex);}}}                                        if root.picker-open:VerticalLayout{height:110px;spacing:4px;
                                             HorizontalLayout{height:24px;spacing:8px;Text{text:"R";width:14px;color:Design.muted;vertical-alignment:center;}ColorSlider{tone:#c55d6f;value<=>root.red;horizontal-stretch:1;}}
                                             HorizontalLayout{height:24px;spacing:8px;Text{text:"G";width:14px;color:Design.muted;vertical-alignment:center;}ColorSlider{tone:#62a47d;value<=>root.green;horizontal-stretch:1;}}
                                             HorizontalLayout{height:24px;spacing:8px;Text{text:"B";width:14px;color:Design.muted;vertical-alignment:center;}ColorSlider{tone:#6885cf;value<=>root.blue;horizontal-stretch:1;}}
                                             HorizontalLayout{height:29px;spacing:7px;
                                                 Rectangle{width:31px;border-radius:7px;background:rgb(root.red,root.green,root.blue);border-width:1px;border-color:Design.line;}
-                                                Text{text:"颜色预览";font-size:11px;color:Design.muted;vertical-alignment:center;horizontal-stretch:1;}
-                                                Pill{label:"使用此色";width:82px;primary:true;hit=>{root.apply-rgb(root.red,root.green,root.blue);}}
+                                                Text{text:(Design.english?"Color preview":(Design.traditional?"顏色預覽":"颜色预览"));font-size:Design.caption-size;color:Design.muted;vertical-alignment:center;horizontal-stretch:1;}
+                                                Pill{label:(Design.english?"Use color":"使用此色");width:82px;primary:true;hit=>{root.apply-rgb(root.red,root.green,root.blue);}}
                                             }
-                                        }
-                                        Rectangle{height:1px;background:Design.line;}
-                                        HorizontalLayout{height:36px;spacing:8px;
-                                            SettingText{heading:"减少动态效果";detail:"关闭非必要的滑动和过渡";}
-                                            Toggle{checked:Design.reduced-motion;y:6px;hit=>{root.change-preference("reduced_motion",Design.reduced-motion?0:1);}}
-                                        }
-                                    }
-                                }
-                                Text{text:"任务与提醒";font-size:12px;color:Design.muted;}
-                                Rectangle{background:Design.surface;border-width:1px;border-color:Design.line;border-radius:11px;height:118px;
-                                    VerticalLayout{padding:10px;spacing:7px;
-                                        HorizontalLayout{height:40px;spacing:8px;
-                                            SettingText{heading:"显示已完成任务";detail:"关闭后仅显示仍需处理的任务";}
-                                            Toggle{checked:root.show-completed;y:8px;hit=>{root.change-preference("show_completed",root.show-completed?0:1);}}
-                                        }
-                                        Rectangle{height:1px;background:Design.line;}
-                                        HorizontalLayout{height:42px;spacing:6px;
-                                            SettingText{heading:"默认推迟时间";detail:"用于主线和到点提醒";}
-                                            for m in [5,10,15,30]:Pill{label:m+" 分";primary:root.snooze-minutes==m;width:47px;hit=>{root.change-preference("snooze_minutes",m);}}
-                                        }
-                                    }
-                                }
-                                Text{text:"关于";font-size:12px;color:Design.muted;}
-                                Rectangle{background:Design.surface;border-radius:11px;border-width:1px;border-color:Design.line;height:78px;
-                                    VerticalLayout{padding:11px;spacing:5px;
-                                        Text{text:"DoRelay  ·  v"+root.app-version;font-size:15px;color:Design.ink;}
-                                        Text{text:"Rust + Slint 原生界面  /  SQLite 本地存储  /  MCP";font-size:11px;color:Design.muted;overflow:elide;}
-                                        Text{text:"快捷键 Ctrl + Alt + Space · 不使用 WebView";font-size:11px;color:Design.muted;}
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Text{text:root.info;color:Design.muted;font-size:11px;overflow:elide;}
+                                        }}}
+if root.show-option(0,"Interface scale 介面縮放 界面缩放 zoom size display dpi 缩放 縮放 显示比例 顯示比例"):OptionRow{glyph:"";name:(Design.english?"Interface scale":(Design.traditional?"介面縮放":"界面缩放"));detail:(Design.english?"Scales controls, icons and text together.":(Design.traditional?"一起縮放文字、圖示和控制項。":"一起缩放文字、图标和控件。"));Pill{label:"-";label-font:Design.latin-font;width:30px;height:32px;enabled:root.ui-scale-percent>80;hit=>{root.change-preference("ui_scale_percent",max(80,root.ui-scale-percent - 5));}}Text{width:45px;text:root.ui-scale-percent+"%";vertical-alignment:center;horizontal-alignment:center;color:Design.ink;font-size:Design.body-size;}Pill{label:"+";width:30px;height:32px;enabled:root.ui-scale-percent<150;hit=>{root.change-preference("ui_scale_percent",min(150,root.ui-scale-percent+5));}}Pill{label:(Design.english?"Reset":(Design.traditional?"還原":"还原"));width:55px;height:32px;quiet:true;enabled:root.ui-scale-percent!=100;hit=>{root.change-preference("ui_scale_percent",100);}}}
+if root.show-option(0,"Font size 字體大小 字体大小 text size base 字号 字號"):OptionRow{glyph:"";name:(Design.english?"Font size":(Design.traditional?"字體大小":"字体大小"));detail:(Design.english?"Adjust text independently of display scale.":(Design.traditional?"只調整字號，不改變介面縮放比例。":"只调整字号，不改变界面缩放比例。"));Pill{label:"-";label-font:Design.latin-font;width:30px;height:32px;enabled:root.base-font-size>11;hit=>{root.change-preference("base_font_size",max(11,root.base-font-size - 1));}}Text{width:45px;text:root.base-font-size+" px";vertical-alignment:center;horizontal-alignment:center;color:Design.ink;font-size:Design.body-size;}Pill{label:"+";width:30px;height:32px;enabled:root.base-font-size<20;hit=>{root.change-preference("base_font_size",min(20,root.base-font-size+1));}}Pill{label:(Design.english?"Reset":(Design.traditional?"還原":"还原"));width:55px;height:32px;quiet:true;enabled:root.base-font-size!=14;hit=>{root.change-preference("base_font_size",14);}}}
+if root.show-option(0,"Interface font 介面字體 界面字体 family typeface 字体 字體"):OptionRow{sample-font:Design.latin-font;sample:"Aa gG 0123";cjk-sample:true;glyph:"";name:(Design.english?"Interface font":(Design.traditional?"介面字體":"界面字体"));detail:root.chosen-font!=""&&Design.latin-font!=Design.cjk-font?(Design.english?"Chinese fallback: ":(Design.traditional?"中文字形使用：":"中文字形使用："))+Design.cjk-font:(Design.english?"Choose a family installed on this device.":(Design.traditional?"選擇本機字體；缺少的字形由系統字體補足。":"选择本机字体；缺失的字形使用系统回退。"));ListPicker{picker-id:4;controlled:true;model:root.font-families;current-index:-1;caption:(Design.english?"Interface font":(Design.traditional?"介面字體":"界面字体"));width:145px;heading:false;display:root.chosen-font==""?(Design.english?"System default":(Design.traditional?"系統預設":"系统默认")):root.chosen-font;chosen(i)=>{root.choose-font(root.font-families[i]);}}Pill{label:(Design.english?"Reset":(Design.traditional?"還原":"还原"));width:52px;height:32px;quiet:true;enabled:root.chosen-font!="";hit=>{root.choose-font("");}}}
+if root.show-option(0,"Monospace font 等寬字體 等宽字体 typeface 等宽 等寬"):OptionRow{sample-font:Design.mono-font;sample:"Ag 0O1il 0123";glyph:"";name:(Design.english?"Monospace font":(Design.traditional?"等寬字體":"等宽字体"));detail:(Design.english?"For diagnostics, paths and technical text.":(Design.traditional?"套用至診斷訊息、路徑與技術文字。":"用于诊断信息、路径和技术文字。"));ListPicker{picker-id:5;controlled:true;model:root.mono-families;current-index:-1;caption:(Design.english?"Monospace font":(Design.traditional?"等寬字體":"等宽字体"));width:145px;heading:false;display:root.chosen-mono-font==""?(Design.english?"System default":(Design.traditional?"系統預設":"系统默认")):root.chosen-mono-font;chosen(i)=>{root.choose-mono-font(root.mono-families[i]);}}Pill{label:(Design.english?"Reset":(Design.traditional?"還原":"还原"));width:52px;height:32px;quiet:true;enabled:root.chosen-mono-font!="";hit=>{root.choose-mono-font("");}}}
+}
+s1:=VerticalLayout{visible:root.show-section(1);changed y=>{settings-body.anchors-dirty=true;}spacing:5px;SectionTitle{text:root.section-names[1];}
+if root.show-option(1,"Launch at sign-in 開機自啟 开机自启 autostart background startup 开机启动 登入 自启 自啟"):OptionRow{glyph:"";name:(Design.english?"Launch at sign-in":(Design.traditional?"開機自啟":"开机自启"));detail:(Design.english?"Start in the tray after you sign in to Windows.":(Design.traditional?"登入 Windows 後在系統匣執行，不彈出主視窗。":"登录 Windows 后在托盘静默运行，不弹出主窗口。"));Toggle{caption:(Design.english?"Launch at sign-in":(Design.traditional?"開機自啟":"开机自启"));checked:root.autostart;interactive:!root.demo-mode;hit=>{root.change-preference("autostart",(root.autostart)?0:1);}}}
+if root.show-option(1,"Floating today list 今日清單浮窗 今日清单浮窗 edge panel dock 浮动窗口 浮動視窗"):OptionRow{glyph:"";name:(Design.english?"Floating today list":(Design.traditional?"今日清單浮窗":"今日清单浮窗"));detail:(Design.english?"Drag it to the left, right or top edge to dock.":(Design.traditional?"拖到螢幕左側、右側或頂部即可吸附。":"拖到屏幕左侧、右侧或顶部即可吸附。"));Toggle{caption:(Design.english?"Floating today list":(Design.traditional?"今日清單浮窗":"今日清单浮窗"));checked:root.edge-enabled;hit=>{root.change-preference("edge_enabled",(root.edge-enabled)?0:1);}}}
+if root.show-option(1,"Hide the handle 吸附時完全隱藏 吸附时完全隐藏 dock hide 隐藏 隱藏"):OptionRow{glyph:"";name:(Design.english?"Hide the handle":(Design.traditional?"吸附時完全隱藏":"吸附时完全隐藏"));detail:(Design.english?"Hover over the docked edge to reveal the panel.":(Design.traditional?"收起時不留細邊；移到原吸附位置即可展開。":"收起时不留细边；移到原吸附位置即可展开。"));Toggle{caption:(Design.english?"Hide the handle":(Design.traditional?"吸附時完全隱藏":"吸附时完全隐藏"));checked:root.edge-fully-hidden;interactive:root.edge-enabled;hit=>{root.change-preference("edge_fully_hidden",(root.edge-fully-hidden)?0:1);}}}
+}
+s2:=VerticalLayout{visible:root.show-section(2);changed y=>{settings-body.anchors-dirty=true;}spacing:5px;SectionTitle{text:root.section-names[2];}
+if root.show-option(2,"Interface animations 介面動畫 界面动画 animation easing curve 动效 動效 曲线 曲線"):OptionRow{glyph:"";name:(Design.english?"Interface animations":(Design.traditional?"介面動畫":"界面动画"));detail:(Design.english?"Smooth transitions for panels and selections.":(Design.traditional?"面板滑入、側欄收放和選中狀態使用緩動過渡。":"面板滑入、侧栏收放和选中状态使用缓动过渡。"));Toggle{caption:(Design.english?"Interface animations":(Design.traditional?"介面動畫":"界面动画"));checked:!Design.reduced-motion;hit=>{root.change-preference("animations_enabled",(!Design.reduced-motion)?0:1);}}}
+if root.show-option(2,"Animation frame rate 動畫影格率 动画帧率 fps frames 帧率 幀率 影格率"):OptionRow{glyph:"";name:(Design.english?"Animation frame rate":(Design.traditional?"動畫影格率":"动画帧率"));detail:(Design.english?"Target frame rate; the display may limit it.":(Design.traditional?"動畫目標影格率，實際效果取決於顯示器。":"动画目标帧率，实际效果取决于显示器。"));ListPicker{picker-id:6;controlled:true;model:["30 FPS","60 FPS","120 FPS"];current-index:root.animation-fps==30?0:root.animation-fps==120?2:1;caption:(Design.english?"Frame rate":(Design.traditional?"動畫影格率":"动画帧率"));width:116px;chosen(i)=>{root.change-preference("animation_fps",i==0?30:i==1?60:120);}}}
+if root.show-option(2,"Animation speed 動畫速度 动画速度 "):OptionRow{glyph:"";name:(Design.english?"Animation speed":(Design.traditional?"動畫速度":"动画速度"));detail:(Design.english?"Change duration without changing frame rate.":(Design.traditional?"只調整過渡時長，不改變影格率。":"只调整过渡时长，不改变帧率。"));ListPicker{picker-id:7;controlled:true;model:[(Design.english?"Fast":"快速"),(Design.english?"Medium":"中等"),(Design.english?"Slow":(Design.traditional?"緩慢":"缓慢"))];current-index:root.motion-speed-choice - 1;caption:(Design.english?"Animation speed":(Design.traditional?"動畫速度":"动画速度"));width:116px;chosen(i)=>{root.change-preference("motion_speed_choice",i+1);}}}
+if root.show-option(2,"Hardware acceleration 硬體加速 硬件加速 GPU 图形 圖形 软件渲染 軟體繪圖"):OptionRow{glyph:"";name:(Design.english?"Hardware acceleration":(Design.traditional?"硬體加速":"硬件加速"));detail:(Design.english?"Uses the GPU when available. Reopen the panel to apply.":(Design.traditional?"可用時使用硬體繪製；重新開啟面板生效。":"可用时使用硬件绘制；重新打开面板生效。"));Toggle{caption:(Design.english?"Hardware acceleration":(Design.traditional?"硬體加速":"硬件加速"));checked:root.renderer-mode==0;hit=>{root.change-preference("renderer_mode",root.renderer-mode==0?1:0);}}}
+if root.show-option(2,"Motion preview 動畫預覽 动画预览 "):OptionRow{glyph:"";name:(Design.english?"Motion preview":(Design.traditional?"動畫預覽":"动画预览"));detail:(Design.english?"Play a transition with the current settings.":(Design.traditional?"使用目前的動畫設定試播。":"使用当前的动画设置试播。"));Rectangle{width:90px;height:26px;background:Design.workspace;border-radius:13px;clip:true;sample-travel:=Slide{target:root.motion-sample-on?66px:4px;}Rectangle{x:sample-travel.value;y:3px;width:20px;height:20px;border-radius:10px;background:Design.accent;}}Pill{label:Design.english?"Play":(Design.traditional?"試播":"试播");width:62px;hit=>{root.motion-sample-on=!root.motion-sample-on;}}}
+}
+s3:=VerticalLayout{visible:root.show-section(3);changed y=>{settings-body.anchors-dirty=true;}spacing:5px;SectionTitle{text:root.section-names[3];}
+if root.show-option(3,"Show completed tasks 顯示已完成任務 显示已完成任务 "):OptionRow{glyph:"";name:(Design.english?"Show completed tasks":(Design.traditional?"顯示已完成任務":"显示已完成任务"));detail:(Design.english?"Include completed items in the list.":(Design.traditional?"關閉後僅顯示仍需處理的任務。":"关闭后仅显示仍需处理的任务。"));Toggle{caption:(Design.english?"Show completed tasks":(Design.traditional?"顯示已完成任務":"显示已完成任务"));checked:root.show-completed;hit=>{root.change-preference("show_completed",(root.show-completed)?0:1);}}}
+if root.show-option(3,"Default snooze 預設延後時間 默认推迟时间 "):OptionRow{glyph:"";name:(Design.english?"Default snooze":(Design.traditional?"預設延後時間":"默认推迟时间"));detail:(Design.english?"For reminders and pinned tasks.":(Design.traditional?"用於任務提醒和主線任務。":"用于任务提醒和主线任务。"));for m in [5,10,15,30]:Pill{label:m+(Design.english?" min":" 分");height:32px;primary:root.snooze-minutes==m;width:44px;hit=>{root.change-preference("snooze_minutes",m);}}}
+}
+s4:=VerticalLayout{visible:root.show-section(4);changed y=>{settings-body.anchors-dirty=true;}spacing:5px;SectionTitle{text:root.section-names[4];}
+if root.show-option(4,"User data folder 使用者資料夾 用户数据目录 database storage path 本地数据 本機資料 路径 路徑"):OptionRow{glyph:"";name:(Design.english?"User data folder":(Design.traditional?"使用者資料夾":"用户数据目录"));detail:root.data-directory;fixed-detail:true;Pill{label:(Design.english?"Open":(Design.traditional?"開啟":"打开"));width:63px;height:32px;enabled:!root.demo-mode;hit=>{root.open-data-folder();}}Pill{label:(Design.english?"Change…":(Design.traditional?"變更…":"更改…"));width:75px;height:32px;enabled:root.can-move-data;hit=>{root.move-data-folder();}}}
+if root.show-option(4,"Automatically check for updates 自動檢查更新 自动检查更新 version release 版本更新 檢查更新"):OptionRow{glyph:"";name:(Design.english?"Automatically check for updates":(Design.traditional?"自動檢查更新":"自动检查更新"));detail:(Design.english?"Checks releases only. Never downloads or installs silently.":(Design.traditional?"僅檢查發行版，不會靜默下載或安裝。":"仅检查发行版，不会静默下载或安装。"));Toggle{caption:(Design.english?"Automatically check for updates":(Design.traditional?"自動檢查更新":"自动检查更新"));checked:root.auto-check-updates;interactive:!root.demo-mode;hit=>{root.change-preference("auto_check_updates",(root.auto-check-updates)?0:1);}}}
+}
+// Keep the final section reachable as an anchor, even on a tall monitor.
+if root.settings-query=="":Rectangle{height:max(0px,root.height - 246px);}
+if !root.show-section(0)&&!root.show-section(1)&&!root.show-section(2)&&!root.show-section(3)&&!root.show-section(4):Text{text:(Design.english?"No matching settings":(Design.traditional?"沒有符合的設定":"没有匹配的设置"));color:Design.muted;font-size:Design.body-size;}
+}}}}}
+if root.settings-open&&root.about-open:VerticalLayout{spacing:12px;SectionTitle{font-weight:Design.heading-weight;text:(Design.english?"About":(Design.traditional?"關於":"关于"));font-size:Design.heading-size;}
+about-scroll:=ScrollView{horizontal-scrollbar-policy:always-off;vertical-stretch:1;VerticalLayout{width:about-scroll.visible-width - 18px;spacing:8px;padding-bottom:12px;
+Rectangle{background:Design.surface;border-width:1px;border-color:Design.line;border-radius:9px;height:max(105px,Design.body-size*7.5);HorizontalLayout{padding:17px;spacing:15px;Image{source:@image-url("../assets/dorelay.png");width:52px;height:52px;image-fit:contain;}VerticalLayout{alignment:center;spacing:5px;HorizontalLayout{spacing:9px;alignment:start;Text{text:"DoRelay";font-weight:600;color:Design.ink;font-size:24px*Design.font-factor;}Text{text:"v"+root.app-version;color:Design.muted;vertical-alignment:center;font-size:Design.caption-size;}}Text{text:(Design.english?"Local tasks, calendars and reminders that your AI can work with through MCP.":(Design.traditional?"本機清單、日曆與提醒。透過 MCP，讓 AI 一起安排下一步。":"本地清单、日历与提醒。通过 MCP，让 AI 一起安排下一步。"));color:Design.muted;wrap:word-wrap;font-size:Design.body-size;}}}}
+SectionTitle{text:(Design.english?"Project":(Design.traditional?"專案":"项目"));}
+OptionRow{glyph:"";name:"GitHub";detail:"github.com/Xiashano1/DoRelay";Pill{label:(Design.english?"Repository":(Design.traditional?"儲存庫":"仓库"));width:84px;height:32px;hit=>{root.about-action("repo");}}Pill{label:(Design.english?"Issues":(Design.traditional?"回報":"反馈"));width:64px;height:32px;hit=>{root.about-action("issues");}}}
+OptionRow{glyph:"";name:(Design.english?"Software updates":(Design.traditional?"軟體更新":"软件更新"));detail:root.update-state==1?(Design.english?"Checking GitHub...":(Design.traditional?"正在檢查 GitHub...":"正在检查 GitHub...")):
+                                                root.update-state==2?(Design.english?"Up to date: ":"已是最新版本：")+root.update-version:
+                                                root.update-state==3?(Design.english?"New release: ":(Design.traditional?"發現新版：":"发现新版："))+root.update-version+(root.update-preview?(Design.english?" (preview)":(Design.traditional?"（預覽）":"（预览）")):""):
+                                                root.update-state==4?(Design.english?"Could not check. Try again later.":(Design.traditional?"檢查失敗，請稍後重試":"检查失败，请稍后重试")):
+                                                root.update-state==5?(Design.english?"Local version is ahead of ":(Design.traditional?"本機版本高於已發布版：":"本机版本高于已发布版："))+root.update-version:
+                                                root.update-state==6?(Design.english?"No published releases":(Design.traditional?"暫無已發布版":"暂无已发布版")):
+                                                (Design.english?"Check public GitHub releases manually":(Design.traditional?"手動檢查 GitHub 發行版":"手动检查 GitHub 发行版"));Pill{label:(Design.english?"Check now":(Design.traditional?"檢查更新":"检查更新"));width:94px;height:32px;enabled:!root.demo-mode&&root.update-state!=1;hit=>{root.check-updates();}}Pill{label:(Design.english?"Releases":(Design.traditional?"發行版":"发行版"));width:79px;height:32px;hit=>{root.about-action("releases");}}}
+SectionTitle{text:(Design.english?"Support & licenses":(Design.traditional?"診斷與許可":"诊断与许可"));}
+OptionRow{glyph:"";name:(Design.english?"Diagnostics":(Design.traditional?"診斷資訊":"诊断信息"));detail:(Design.english?"Version, language and rendering settings only. No task text or personal paths.":(Design.traditional?"只包含版本、語言與渲染設定，不含任務或個人路徑。":"只包含版本、语言与渲染设置，不含任务或个人路径。"));Pill{label:(Design.english?"Preview":(Design.traditional?"預覽":"预览"));width:67px;height:32px;quiet:true;hit=>{root.diagnostics-open=!root.diagnostics-open;}}Pill{label:(Design.english?"Copy":(Design.traditional?"複製":"复制"));width:62px;height:32px;hit=>{root.about-action("diagnostics");}}}
+if root.diagnostics-open:Rectangle{height:max(126px,diagnostic-text.preferred-height+24px);background:Design.section;border-radius:5px;diagnostic-text:=Text{x:12px;y:12px;width:parent.width - 24px;wrap:word-wrap;text:root.diagnostics-text;font-family:Design.mono-font;color:Design.muted;font-size:Design.caption-size;}}
+OptionRow{glyph:"";name:(Design.english?"Licenses":(Design.traditional?"授權條款":"许可证"));detail:(Design.english?"Open the bundled license and third-party notices.":(Design.traditional?"查看隨軟體提供的授權條款與第三方聲明。":"查看随软件提供的许可证与第三方声明。"));Pill{label:(Design.english?"License":(Design.traditional?"授權條款":"许可证"));width:77px;height:32px;hit=>{root.about-action("license");}}Pill{label:(Design.english?"Notices":(Design.traditional?"第三方聲明":"第三方声明"));width:90px;height:32px;hit=>{root.about-action("notices");}}}
+}}}
+                    if root.info!=""&&!((root.view-kind>=4||root.settings-open)&&(root.info==(Design.traditional?"時間可留空；支援 HH:MM 或 HH:MM-HH:MM":"时间可留空；支持 HH:MM 或 HH:MM-HH:MM")||root.info=="Time is optional; use HH:MM or HH:MM-HH:MM")):Text{text:root.info;font-family:Design.cjk-font;color:Design.muted;font-size:Design.caption-size;overflow:elide;}
                 }
                 }
             }
         }
     }
-    // The invisible resize frame is only a few logical pixels and never covers UI controls.
-    if !root.maximized:TouchArea{x:0px;y:5px;width:5px;height:root.height - 10px;mouse-cursor:ew-resize;pointer-event(e)=>{if e.kind==PointerEventKind.down&&e.button==PointerEventButton.left{root.window-resize(0);}}}
-    if !root.maximized:TouchArea{x:root.width - 5px;y:5px;width:5px;height:root.height - 10px;mouse-cursor:ew-resize;pointer-event(e)=>{if e.kind==PointerEventKind.down&&e.button==PointerEventButton.left{root.window-resize(1);}}}
-    if !root.maximized:TouchArea{x:5px;y:0px;width:root.width - 10px;height:5px;mouse-cursor:ns-resize;pointer-event(e)=>{if e.kind==PointerEventKind.down&&e.button==PointerEventButton.left{root.window-resize(2);}}}
-    if !root.maximized:TouchArea{x:5px;y:root.height - 5px;width:root.width - 10px;height:5px;mouse-cursor:ns-resize;pointer-event(e)=>{if e.kind==PointerEventKind.down&&e.button==PointerEventButton.left{root.window-resize(3);}}}
-    if !root.maximized:TouchArea{x:0px;y:0px;width:8px;height:8px;mouse-cursor:nwse-resize;pointer-event(e)=>{if e.kind==PointerEventKind.down&&e.button==PointerEventButton.left{root.window-resize(4);}}}
-    if !root.maximized:TouchArea{x:root.width - 8px;y:0px;width:8px;height:8px;mouse-cursor:nesw-resize;pointer-event(e)=>{if e.kind==PointerEventKind.down&&e.button==PointerEventButton.left{root.window-resize(5);}}}
-    if !root.maximized:TouchArea{x:0px;y:root.height - 8px;width:8px;height:8px;mouse-cursor:nesw-resize;pointer-event(e)=>{if e.kind==PointerEventKind.down&&e.button==PointerEventButton.left{root.window-resize(6);}}}
-    if !root.maximized:TouchArea{x:root.width - 8px;y:root.height - 8px;width:8px;height:8px;mouse-cursor:nwse-resize;pointer-event(e)=>{if e.kind==PointerEventKind.down&&e.button==PointerEventButton.left{root.window-resize(7);}}}
+    if PickerState.owner!=0:ChoiceSurface{x:0px;y:0px;width:root.width;height:root.height;}
 }
 export component ReminderWindow inherits Window {
-    title:"DoRelay · 到点提醒";width:390px;height:190px;always-on-top:true;
-    default-font-family:"Microsoft YaHei UI";background:Design.canvas;
+    title:(Design.english?"DoRelay - Reminder":(Design.traditional?"DoRelay · 到時提醒":"DoRelay · 到点提醒"));width:390px;height:190px;always-on-top:true;
+    default-font-family:Design.ui-font;default-font-size:Design.body-size;default-font-weight:400;background:Design.canvas;
     in property <string> title-text;in property <string> when-text;
-    in property <string> snooze-label:"推迟 10 分钟";
+    in property <string> snooze-label:(Design.english?"Snooze 10 min":(Design.traditional?"延後 10 分鐘":"推迟 10 分钟"));
     callback done();callback snooze();callback dismiss();
     VerticalLayout{padding:19px;spacing:9px;
         HorizontalLayout{height:21px;spacing:7px;
             Rectangle{width:7px;height:7px;y:7px;border-radius:4px;background:Design.accent;}
-            Text{text:"DoRelay / 到点提醒";font-size:12px;color:Design.accent;vertical-alignment:center;}
+            Text{text:(Design.english?"DoRelay / Reminder":(Design.traditional?"DoRelay / 到時提醒":"DoRelay / 到点提醒"));font-size:12px*Design.font-factor;color:Design.accent;vertical-alignment:center;}
         }
-        Text{text:root.title-text;color:Design.ink;font-size:21px;wrap:word-wrap;overflow:elide;}
-        Text{text:root.when-text;color:Design.muted;font-size:12px;}
+        Text{text:root.title-text;font-family:Design.cjk-font;color:Design.ink;font-size:21px*Design.font-factor;wrap:word-wrap;overflow:elide;}
+        Text{text:root.when-text;color:Design.muted;font-size:12px*Design.font-factor;}
         HorizontalLayout{height:34px;spacing:7px;
-            Pill{label:"已完成";primary:true;hit=>{root.done();}}
+            Pill{label:(Design.english?"Completed":"已完成");primary:true;hit=>{root.done();}}
             Pill{label:root.snooze-label;hit=>{root.snooze();}}
-            Pill{label:"知道了";quiet:true;hit=>{root.dismiss();}}
+            Pill{label:(Design.english?"Dismiss":"知道了");quiet:true;hit=>{root.dismiss();}}
         }
     }
 }

@@ -1,115 +1,57 @@
-<div align="center">
-
 # DoRelay
 
-**Your day, guided by you and your AI.**
+[简体中文](README.zh-CN.md) · [Windows downloads](https://github.com/Xiashano1/DoRelay/releases) · [Connect your AI](docs/MCP.md)
 
-A lightweight, local-first Windows planner that turns AI-generated plans into real tasks, calendar entries and timely desktop reminders.
+**A local Windows planner for the things you schedule and the things you do every day.** Give an AI client access to the same plan through MCP, or use DoRelay on its own. No account, embedded browser, or model API key is required by DoRelay.
 
-[简体中文](README.zh-CN.md) · [Download](https://github.com/Xiashano1/DoRelay/releases) · [MCP setup](docs/MCP.md) · [License](LICENSE.md)
+![Daily habits with today's check-ins in the native Windows app; all entries are examples](docs/images/habits.png)
 
-</div>
+## Choose your download
 
-![DoRelay Today — the current task is highlighted inline; time ranges and regular tasks stay in one list](docs/images/today.png)
+Get the matching **Windows x64** files from [GitHub Releases](https://github.com/Xiashano1/DoRelay/releases).
 
-## What makes DoRelay different?
-
-- **A real desktop planner.** A native Rust + Slint window, not a browser wrapper or WebView. Press **Ctrl + Alt + Space** to open or hide it.
-- **One shared plan.** Schedule all-day tasks, start times and time blocks. Navigate day, week, month and year views; complete, reschedule or undo edits.
-- **Know what to do now.** The next actionable task is highlighted directly in the list. An AI or the user can set today's priority; future tasks cannot become current before their scheduled time.
-- **Reminders that stay local.** A small Windows tray host keeps reminders running after the main window closes.
-- **Connect your own AI.** The included native MCP server exposes 12 tools, structured planning context, a reusable planning skill and two prompts. No Node.js, npm, Python, separate AI API key or cloud service is required to run DoRelay.
-- **Your data, on your device.** SQLite storage, revision-safe edits and atomic batches. The app does not run a model or send telemetry.
-
-## Download and start
-
-Get the Windows x64 files from [Releases](https://github.com/Xiashano1/DoRelay/releases).
-
-| Package | Choose this if... |
+| I want to… | Download |
 | --- | --- |
-| `DoRelay-v0.2.0-windows-x64.msi` | You want a normal Windows installation, Start menu shortcut and uninstall entry. No administrator privileges are intended for the per-user install. |
-| `DoRelay-v0.2.0-windows-x64-portable.zip` | You want to extract the folder and run the app without installing it. |
-| `DoRelay-v0.2.0-mcp-windows-x64.zip` | You only want the native MCP server and its planning guide. The desktop app is still needed for desktop reminders. |
-| `SHA256SUMS.txt` | You want to check the downloaded files. |
-| `DoRelay-v0.2.0-corresponding-source.zip` | You want the matching source and vendored Rust dependencies for this binary release. |
+| Use DoRelay every day | **`…-windows-x64.msi`**. Choose your install folder and whether to create a desktop shortcut. Open **DoRelay** from Start. |
+| Try it without an install | **`…-windows-x64-portable.zip`**. Extract the **whole folder**, then run `dorelay.exe`. |
+| Connect an AI without a desktop UI | **`…-mcp-windows-x64.zip`**. The installer and portable app already include this server; you do not need both. |
+| Verify a download or rebuild it | **`SHA256SUMS.txt`** for hashes; **`…-corresponding-source.zip`** for the matching source, scripts and vendored Rust dependencies. |
 
-**Install:** run the MSI, then open DoRelay from the Start menu. **Portable:** extract the entire ZIP to a folder you control, then double-click `dorelay.exe`. The current UI is in Simplified Chinese; English project and setup instructions are provided.
+This preview is **not code-signed**. Compare the download's hash (PowerShell: `Get-FileHash .\<downloaded-file> -Algorithm SHA256`) to the matching line in the release. If Windows reports a missing VCRUNTIME140.dll, use Microsoft's [official x64 runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/). Do not switch off system protection.
 
-The executables use the standard Microsoft Visual C++ x64 runtime. If Windows reports a missing VCRUNTIME140.dll, install the [official Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/).
+## A first day with DoRelay
 
-The packages are unsigned previews. Windows may display a publisher warning; verify the repository and SHA-256 before deciding whether to trust a download. Do not disable system protection.
+1. **Capture an idea.** Add it to the Inbox or a custom list. Without a date it stays out of your calendar. Add a date to schedule the same item, without making a copy.
+2. **Plan a time.** Use Today for all-day items, start times, or blocks such as `09:30-10:15`. Browse your week, month or year without leaving the current view just to select a date. The current actionable task is highlighted inline.
+3. **Check in on a habit.** Daily habits have their own checklist. Checking off a habit today does not complete tomorrow's entry. Archive a habit to stop showing it without losing its check-ins.
+4. **Keep the list at hand.** Turn on the floating checklist in Settings. Drag its header to the left, right or top edge to dock it, drag an edge or corner to resize, and switch between Today and Daily. A pinned panel stays open; otherwise it retracts to a thin tab, or hides completely if you choose. Hover over its docked edge segment to bring it back.
+5. **Close the window, not your reminders.** Press **Ctrl + Alt + Space** to show or hide the main panel. Closing the panel leaves the tray host running; choose **Quit DoRelay** in the tray to stop reminders completely.
 
-Closing the window keeps reminders active in the tray. To fully exit, right-click the DoRelay tray icon and choose **退出 DoRelay**. Quit old tray hosts and disconnect MCP clients before upgrading. Uninstalling the application does not delete the separate local task database.
+To explore without touching your plans, run `dorelay.exe --demo`. Its sample workspace is in memory and resets on exit.
 
-## See the workspace
+<img src="docs/images/drawer-en.png" width="330" alt="Floating Daily habits panel, pinned open with one of four sample habits completed">
 
-| Day planning in dark mode | Weekly overview |
+### Inside the app
+
+| Task lists | Appearance settings |
 | --- | --- |
-| ![Dark mode](docs/images/dark.png) | ![Weekly overview](docs/images/week.png) |
-| **Month calendar** | **Year overview** |
-| ![Month calendar](docs/images/month.png) | ![Year overview](docs/images/year.png) |
+| ![Unscheduled tasks in a custom project list](docs/images/lists.png) | ![Native appearance settings, including font and scale](docs/images/settings.png) |
 
-![Settings — light/dark, custom accent color, reduced motion and reminder preferences](docs/images/settings.png)
+The screenshots show synthetic tasks rendered by DoRelay, not a personal account.
 
-All screenshots come from the native application using sample tasks, not personal data.
+## Connect your AI
 
-## Connect an AI in three steps
+Use a client that can launch a **local stdio MCP server**. Set its command to the **absolute path** of `dorelay-mcp.exe`, with no arguments. There is nothing to install with npm, and the server does not open an HTTP port. A hosted chat cannot start a program on your PC merely from its file path.
 
-1. Install or extract DoRelay. Locate `dorelay-mcp.exe`. It is already a native executable; **no npm or npx install** is needed.
-2. Add it as a **local stdio MCP server** in your AI client. For a standard installation, the path is under `%LOCALAPPDATA%\Programs\DoRelay`. For portable use, point to its extracted folder.
-3. Start with a read-only request: “Read my plan for today and tell me what I should do next. Do not change anything.” Then explicitly approve the changes you want.
+Start read-only: **“Look at today's plan and daily habits. Tell me what's next; don't change anything.”** The server provides planning instructions, read tools, revision-aware writes and prompts. Have the client read the planning guide and preview proposed changes before you approve them. See the [step-by-step MCP guide](docs/MCP.md) for executable discovery, configuration examples and troubleshooting.
 
-Example for the Codex CLI (PowerShell, with the standard installation path):
+## Settings and data
 
-```powershell
-$mcp = Join-Path $env:LOCALAPPDATA 'Programs\DoRelay\dorelay-mcp.exe'
-Test-Path $mcp
-codex mcp add dorelay -- "$mcp"
-codex mcp list
-```
+- Language and theme follow Windows by default. Choose English, Simplified Chinese or Traditional Chinese, change the accent color or fonts, and adjust animation speed and hardware acceleration in Settings.
+- Program files and user data are separate. The default database is `%LOCALAPPDATA%\DoRelay\dorelay.sqlite3`. Even the portable ZIP uses that per-user folder by default. Settings shows the active location and lets you change it; both the desktop app and MCP use the configured location.
+- Before upgrading, quit DoRelay from the tray and stop any connected MCP process. Uninstall keeps your data by default; interactive removal of active data requires an explicit choice and confirmation. Independent backups are not removed.
+- The app does not upload your plan. An AI client **may send the information it reads to its provider**. Connect only clients you trust. Checking for updates contacts GitHub; automatic checks are optional and off by default. Updates are not downloaded or installed automatically.
 
-See the [complete MCP guide](docs/MCP.md) for Codex, Antigravity, Claude Code, generic MCP configuration, copyable AI instructions, and troubleshooting. It also explains how to use the bundled [planning skill](skills/dorelay-planner/SKILL.md). Clients must actually support launching a **local stdio** process; a hosted-only web client cannot run a Windows executable merely from its path.
+[Build from source](docs/BUILD.md) · [Release notes](https://github.com/Xiashano1/DoRelay/releases) · [Report an issue](https://github.com/Xiashano1/DoRelay/issues)
 
-## Architecture and performance
-
-```
-User / AI client
-    |                    |
-    | native UI          | JSON-RPC over stdio
-    v                    v
-DoRelay desktop      dorelay-mcp.exe
-    |                    |
-    +-------- SQLite ----+
-    |
-Windows tray host / reminders
-```
-
-The Windows host waits for events and reminder deadlines, rather than continuously rendering an invisible window. The GUI process starts on demand and closes when hidden; calendar summaries are bounded and unchanged refresh ticks are skipped. The software renderer is the default to avoid unnecessarily waking a discrete GPU. Optional `--gpu` uses the native OpenGL renderer; neither mode uses a WebView.
-
-On one Windows x64 development machine, the previous optimization snapshot measured approximately 11 MiB resident memory with the panel closed and 223 MiB for host + visible software-rendered panel. Measurements depend on fonts, drivers and data; these are not universal specifications.
-
-## Data and privacy
-
-Tasks and preferences are stored in SQLite under `%LOCALAPPDATA%\DoRelay\dorelay.sqlite3`. The portable edition needs no installation, but uses this same per-user data folder by default. Both GUI and MCP can instead use the same absolute `DORELAY_DB` environment variable. Earlier DayCue preview data is used in place only if the new database does not exist; no database is automatically overwritten or moved.
-
-DoRelay itself does not upload your plans. A connected AI client may send requested task information to its own provider. Connect only a client you trust, review write requests, and do not expose the database or local MCP process to the public internet.
-
-## Build from source
-
-Windows x64, stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools and a Windows SDK are required to build. Python is needed for packaging and optional QA; end users do **not** need it.
-
-```powershell
-git clone https://github.com/Xiashano1/DoRelay.git
-cd DoRelay
-powershell -ExecutionPolicy Bypass -File scripts/build.ps1
-```
-
-The script runs tests and a native self-check, then builds to `dist/v0.2.0`. Use `-OutputName dev-YYYYMMDD-HHMMSS` for a separate snapshot; the script never overwrites an existing output directory.
-
-See [build and packaging details](docs/BUILD.md) for building the MSI and ZIPs, verification and offline corresponding-source builds.
-
-## License
-
-The combined desktop app is **GPL-3.0-only**. The independent core, MCP adapter, planning skill, documentation and original scripts are **Apache-2.0**; dependencies retain their own terms. See [LICENSE.md](LICENSE.md), [LICENSES](LICENSES/) and [THIRD_PARTY.md](THIRD_PARTY.md). System fonts are referenced, not bundled.
-
-DoRelay is an early public preview for Windows x64, not a finished v1.0 product. Feedback and bug reports are welcome in [Issues](https://github.com/Xiashano1/DoRelay/issues).
+Built with Rust, Slint and SQLite. The combined desktop application is **GPL-3.0-only**. The independent core, MCP adapter, planning skill, documentation and original scripts are **Apache-2.0**. [Licenses](LICENSE.md) · [Third-party notices](THIRD_PARTY.md).

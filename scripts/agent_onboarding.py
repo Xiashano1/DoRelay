@@ -1,8 +1,9 @@
 """Real stdio onboarding test; uses only an isolated fixture DB."""
+from current_build import build_dir
 from pathlib import Path
 import datetime as dt, json, os, subprocess, tempfile, sys
 root=Path(__file__).resolve().parents[1]
-server=Path(sys.argv[1]) if len(sys.argv)>1 else root/"dist/v0.2.0/dorelay-mcp.exe"
+server=Path(sys.argv[1]) if len(sys.argv)>1 else build_dir(root)/"dorelay-mcp.exe"
 with tempfile.TemporaryDirectory(prefix="dorelay-agent-") as tmp:
     env={**os.environ,"DORELAY_DB":str(Path(tmp)/"agent.db")}
     p=subprocess.Popen([str(server)],env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf-8")
@@ -31,8 +32,8 @@ with tempfile.TemporaryDirectory(prefix="dorelay-agent-") as tmp:
         rpc("notifications/initialized",{},notify=True)
         table={x["name"]:x for x in rpc("tools/list",{})["tools"]}
         old={"list_tasks","add_task","update_task","set_task_done","snooze_task","add_tasks_batch","get_next_task","set_focus_task","clear_focus_task"}
-        assert set(table)==old|{"get_planning_context","get_planning_guide","update_tasks_batch"}
-        for name in ("list_tasks","get_next_task","get_planning_context","get_planning_guide"):
+        assert set(table)==old|{"get_planning_context","get_planning_guide","update_tasks_batch"}|{"get_task_lists","get_list_items","create_task_list","rename_task_list","remove_task_list","add_list_item","update_list_item","delete_list_item"}|{"list_daily_habits","list_habit_definitions","create_habit","rename_habit","set_habit_archived","set_habit_done","get_habit_history"}
+        for name in ("list_tasks","get_next_task","get_planning_context","get_planning_guide","get_task_lists","get_list_items","list_daily_habits","list_habit_definitions","get_habit_history"):
             assert table[name]["annotations"]["readOnlyHint"] is True
         for name in ("add_task","update_tasks_batch","set_focus_task"):
             assert table[name]["annotations"]["readOnlyHint"] is False
@@ -81,7 +82,7 @@ with tempfile.TemporaryDirectory(prefix="dorelay-agent-") as tmp:
         assert any(t["id"]==a["id"] and t["title"]=="A revised" for t in readback["tasks"])
         assert any(t["id"]==b["id"] and t["time"]=="12:00" for t in readback["tasks"])
         assert any(t["id"]==c["id"] and t["done"] for t in readback["tasks"])
-        print("PASS: initialization, 12 tools + read-only hints, local clock/timezone, two standard prompts, guide, no task writes on onboarding, single-day paginated context, atomic adjustments/conflicts/completion protection, readback.",flush=True)
+        print("PASS: initialization, 27 tools + read-only hints, local clock/timezone, two standard prompts, guide, no task writes on onboarding, single-day paginated context, atomic adjustments/conflicts/completion protection, readback.",flush=True)
         print("Local timezone ID / offset:",clock["timezone_id"],clock["utc_offset_seconds"],flush=True)
     finally:
         p.stdin.close()

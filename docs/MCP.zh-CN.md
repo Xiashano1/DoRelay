@@ -13,7 +13,9 @@
 在 PowerShell 中测试路径：
 
 ```powershell
-$mcp = Join-Path $env:LOCALAPPDATA 'Programs\DoRelay\dorelay-mcp.exe'
+$dir = Get-ItemPropertyValue 'HKCU:\Software\DoRelay\Installer' InstallDir -ErrorAction SilentlyContinue
+if (-not $dir) { $dir = Join-Path $env:LOCALAPPDATA 'Programs\DoRelay' }
+$mcp = Join-Path $dir 'dorelay-mcp.exe'
 Test-Path $mcp
 # 免安装版示例：$mcp = 'C:\Tools\DoRelay\dorelay-mcp.exe'
 ```
@@ -71,7 +73,7 @@ DoRelay 实现的是[本地 stdio MCP](https://modelcontextprotocol.io/specifica
 
 ## 直接把这段话交给 AI
 
-> 请从 https://github.com/Xiashano1/DoRelay/releases 帮我在本机 Windows x64 安装 DoRelay。下载官方便携包，核对 SHA256SUMS.txt，将文件解压到我指定的文件夹，不要绕过系统安全提示或覆盖其他配置。找到 dorelay-mcp.exe，按当前客户端支持的本地 stdio MCP 格式给我展示配置，待我确认后再应用。检查是否成功识别 12 个工具，先调用 get_planning_context 只读读取今天的任务，未经授权不要创建或修改任何任务。
+> 请从 https://github.com/Xiashano1/DoRelay/releases 帮我在本机 Windows x64 安装 DoRelay。下载官方便携包，核对 SHA256SUMS.txt，将文件解压到我指定的文件夹，不要绕过系统安全提示或覆盖其他配置。找到 dorelay-mcp.exe，按当前客户端支持的本地 stdio MCP 格式给我展示配置，待我确认后再应用。列出已安装版本实际提供的工具，先调用 get_planning_context 只读读取今天的任务，未经授权不要创建或修改任何任务。
 
 ## 第三步：让 AI 开始协助你
 
@@ -84,7 +86,7 @@ DoRelay 实现的是[本地 stdio MCP](https://modelcontextprotocol.io/specifica
 
 MCP 在初始化时提供说明、规划上下文，以及 `plan_day`、`replan_day` 提示。支持 Agent Skill 的客户端可以按自己的 Skill 安装方式加载 [规划 Skill](../skills/dorelay-planner/SKILL.md)。也可以直接调用 `get_planning_guide` 读取内置指引，不需要额外安装 Skill。接入并不等于授权写操作，也不保证每一个宿主都会把初始化说明完整转交给模型。
 
-### 12 个 MCP 工具
+### 日程和清单工具（共 20 个，另有 7 个习惯工具见下文）
 
 | 工具 | 功能 |
 | --- | --- |
@@ -111,3 +113,20 @@ MCP 在初始化时提供说明、规划上下文，以及 `plan_day`、`replan_
 - **只有 MCP 没提醒**：MCP 是数据接口，需要运行桌面程序并保留托盘后台才能弹出提醒。
 - **AI 不知道怎样用**：请先让它调用 `get_planning_guide` 和 `get_planning_context`，或使用包含的 Skill。
 - **隐私方面**：DoRelay 本身不向网络上传数据、不调用模型；连接的 AI 客户端可能把读取的任务内容交给自己的模型服务。请仅接入可信客户端，保留对写操作的授权控制。不要将私有数据库公开。
+
+### 清单 MCP 接口 (v0.3.0)
+
+| 工具 | 用途 |
+| --- | --- |
+| `get_task_lists` | 查看清单名称、ID、任务数 |
+| `get_list_items` | 分页读取指定清单的任务、备注和版本 |
+| `create_task_list` | 创建清单 |
+| `rename_task_list` | 重命名自定义清单 |
+| `remove_task_list` | 删除清单，任务保留在收集箱 |
+| `add_list_item` | 添加有日期或未排期任务 |
+| `update_list_item` | 修改或移动清单任务，需版本号 |
+| `delete_list_item` | 仅在明确授权后删除任务 |
+
+## 每日任务（习惯）
+
+习惯和普通任务各自独立，不会每天复制一条日历待办。用 `list_daily_habits` 按本地日期分页读取；用 `set_habit_done` 传入习惯 ID、明确日期、最新 revision 和 done，只打卡或撤销这一天。次日自然恢复未完成，不清除历史。用 `list_habit_definitions`、`create_habit`、`rename_habit`、`set_habit_archived` 管理习惯；停用不会删除打卡记录。`get_habit_history` 仅返回指定习惯在所选日期范围内（含首尾，最多 366 天）的打卡日期。

@@ -1,105 +1,57 @@
-<div align="center">
-
 # DoRelay
 
-**让 AI 帮你制定计划，让 DoRelay 提醒你下一步做什么。**
+[English](README.md) · [下载 Windows 版](https://github.com/Xiashano1/DoRelay/releases) · [让 AI 接入](docs/MCP.zh-CN.md)
 
-面向人和 AI 的轻量、本地优先的 Windows 原生待办与日程工具。
+**把有日期的任务放进日历，把每天要做的事放进习惯清单。** DoRelay 是一款 Windows 本地日程工具，可以单独用，也可以让支持 MCP 的 AI 和你一起安排任务。不用注册账号，不依赖 WebView，也不需要为 DoRelay 单独购买模型 API。
 
-[English](README.md) · [下载安装](https://github.com/Xiashano1/DoRelay/releases) · [MCP 接入教程](docs/MCP.zh-CN.md) · [许可证](LICENSE.md)
+![每日任务：当日打卡状态及完成进度，图中均为虚构示例](docs/images/habits-zh.png)
 
-</div>
+## 下载哪个？
 
-![今日任务：直接高亮当前应做的任务，时间区间与全天任务统一排列](docs/images/today.png)
+在 [GitHub Releases](https://github.com/Xiashano1/DoRelay/releases) 选择同一版本的 **Windows x64** 文件：
 
-## 为什么做 DoRelay？
-
-很多 AI 可以帮你制定计划，但计划往往停留在聊天窗口。DoRelay 希望让计划变成真正可执行的任务：你只需要打开一个小面板，就能明确今天几点要做什么、现在该做什么，到了时间电脑也会提醒你。
-
-- **原生、轻量**：Rust + Slint，不额外启动 WebView；Ctrl + Alt + 空格快速唤起。
-- **今日、周、月、年历**：支持全天任务、指定时间、时间区间、跨日期修改、完成和撤销。
-- **明确主线**：当前可执行的任务直接高亮在列表中；下一项到时自动成为候选。
-- **本地提醒**：关闭面板不影响托盘后台，到点可完成、推迟或收起提醒。
-- **可自定义外观**：浅色 / 深色、自定义主题色、减少动态效果和提醒偏好。
-- **AI 可接入**：原生 MCP 服务包含 12 个工具、规划上下文、Agent Skill 和规划提示；不绑定某一家 AI。
-- **数据由你掌握**：SQLite 存储，支持版本校验、原子批量修改；应用本身不上传任务、不收集遥测。
-
-## 下载与安装（Windows x64）
-
-前往 [GitHub Releases](https://github.com/Xiashano1/DoRelay/releases)，进入对应版本。
-
-| 文件 | 用途 |
+| 你的用途 | 下载的文件 |
 | --- | --- |
-| `DoRelay-v0.2.0-windows-x64.msi` | 安装版。安装至当前用户目录，创建开始菜单入口，可从 Windows 应用列表卸载。 |
-| `DoRelay-v0.2.0-windows-x64-portable.zip` | 免安装版。完整解压到一个文件夹，直接运行 `dorelay.exe`。 |
-| `DoRelay-v0.2.0-mcp-windows-x64.zip` | 独立 MCP 服务及教程。只需 AI 接入时可使用；桌面提醒仍需要桌面程序。 |
-| `SHA256SUMS.txt` | 下载文件的 SHA-256 校验值。 |
-| `DoRelay-v0.2.0-corresponding-source.zip` | 与发行包匹配的源码、构建脚本及 Rust 依赖源码。 |
+| 自己日常使用 | **`…-windows-x64.msi`** 安装版。可选安装位置和桌面快捷方式，以后从开始菜单打开 **DoRelay**。 |
+| 不安装，解压试用 | **`…-windows-x64-portable.zip`** 免安装版。先解压**整个文件夹**，再打开 `dorelay.exe`。 |
+| 只想让 AI 读写计划 | **`…-mcp-windows-x64.zip`**。安装版和免安装版已经附带 MCP，不必重复下载。只有 MCP 时不会弹出桌面提醒。 |
+| 核对完整性或自己编译 | **`SHA256SUMS.txt`** 是校验值；**`…-corresponding-source.zip`** 是与发行版对应的源码、脚本和 Rust 依赖源码。 |
 
-安装包与便携包都包含 `dorelay.exe` 和 `dorelay-mcp.exe`。使用预编译版本不需要 Rust、Python、Node.js、npm 或额外 WebView。
+预览版**没有代码签名**。可在 PowerShell 用 `Get-FileHash .\文件名 -Algorithm SHA256` 与发行页公布的值比对。不必关闭 Windows 的安全保护；如果缺少 VCRUNTIME140.dll，请安装[微软官方 x64 运行库](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist/)。
 
-程序依赖标准 Microsoft Visual C++ x64 运行库。如果系统提示缺少 VCRUNTIME140.dll，请安装[微软官方 Visual C++ x64 运行库](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/)。
+## 第一次使用
 
-目前属于未签名的早期预览发行版，Windows 可能提示未知发布者。请先核对下载来自本仓库，并比对 SHA-256，再自行判断是否信任；不需要关闭系统保护。
+1. **先记下来。** 没安排日期的事，可以放进收集箱或自建清单。以后给它设个日期，同一条任务就会出现在日历里，不用复制。
+2. **安排今天。** 今日页面支持全天任务、一个时间点或 `09:30-10:15` 这样的时间段；当前要做的任务直接在对应行高亮。也可以按周、月、年浏览。
+3. **每天打卡。** “每日任务”用于重复的习惯。今天完成不会勾掉明天的那一项，也不用每天创建新任务。暂时不做可以归档，过去的记录还在。
+4. **把清单留在桌边。** 在设置中打开浮窗，拖动标题区可吸附到屏幕左侧、右侧或顶部，拖边框或角落可调整大小。用顶部按钮切换今日任务和每日任务。图钉锁定后浮窗保持展开；解锁后可以缩成一条细边，也可以完全隐藏，鼠标靠近原来的边缘位置即可唤出。
+5. **关窗口不等于退出。** 按 **Ctrl + Alt + 空格** 可呼出或隐藏主界面；关闭窗口后托盘仍会提醒。要完全退出，在系统托盘里右键选择“退出 DoRelay”。
 
-### 首次使用
+只想看看效果？运行 `dorelay.exe --demo` 打开示例工作区，用的是内存中的虚构数据，关闭后重置，不读取你的日程。
 
-1. 双击程序或从开始菜单打开 DoRelay。
-2. 在今日任务录入标题，时间可留空、输入 `09:30`，或输入 `09:30-10:15`。
-3. 完成任务点击圆形复选标记，也可手动指定主线。到时间会自动弹出提醒。
-4. 按 Ctrl + Alt + 空格可以唤起或收起窗口，关闭主窗口仍可保留提醒；完全退出请在系统托盘右键选择「退出 DoRelay」。
+<img src="docs/images/drawer-zh.png" width="330" alt="靠边浮窗切到每日任务，四条习惯中的一条已打卡">
 
-升级前退出旧托盘程序并断开正在使用 MCP 的客户端。卸载不会主动删除独立存放的任务数据库。
+### 界面一览
 
-## 界面展示
-
-| 深色今日任务 | 本周日程 |
+| 清单里的任务 | 字体、主题与缩放 |
 | --- | --- |
-| ![深色模式](docs/images/dark.png) | ![本周](docs/images/week.png) |
-| **月历** | **年历** |
-| ![月历](docs/images/month.png) | ![年历](docs/images/year.png) |
+| ![自定义清单与任务](docs/images/lists.png) | ![语言与外观设置](docs/images/settings.png) |
 
-![设置：浅深模式、自定义颜色、减少动画、提醒设置](docs/images/settings.png)
+以上截图取自 DoRelay 的虚构示例工作区，不含真实账号数据。
 
-以上均为程序真实渲染截图，使用的是演示任务。
+## 让 AI 接入
 
-## 如何让 AI 接入？
+选择能在**本机启动 stdio MCP 服务**的客户端，把命令设为 `dorelay-mcp.exe` 的**完整路径**，参数留空。**不用 npm 或 npx**，也不开 HTTP 端口。纯网页聊天仅凭一个本地文件路径无法启动程序。
 
-**不需要 npm，也不需要 npx。** DoRelay 本身就带有 Rust 编译的原生 MCP 服务器。
+第一次可以这样问：**“只读一下我今天的安排和每日习惯，告诉我接下来做什么，不要修改。”** 服务内置规划说明、查询工具和带版本检查的修改工具。先让 AI 读取规划指南、列出拟调整的安排，再决定是否授权写入。[完整接入教程](docs/MCP.zh-CN.md)包括查找 exe、配置示例和故障排查。
 
-1. 确认安装或解压后的 `dorelay-mcp.exe` 路径。
-2. 在你的本地 AI 客户端中新增 **stdio MCP** 服务，名称填 `dorelay`，命令填该 exe 的绝对路径。
-3. 先让 AI 读取当天任务，检查连接是否成功。需要修改任务时，再授权。
+## 设置和数据
 
-例如 Codex CLI（安装版默认路径）：
+- 语言、主题默认跟随 Windows，也可以手选简体中文、繁體中文或 English，自定义主题色、字体、动画速度和硬件加速。
+- 程序和数据分开。默认数据库在 `%LOCALAPPDATA%\DoRelay\dorelay.sqlite3`；免安装版默认也用这个目录。设置里能查看或更改数据位置，桌面端和 MCP 共用它。
+- 升级前请从托盘退出并断开正在运行的 MCP 服务。卸载默认保留数据；只有在交互卸载时主动选择并再次确认，才会删除当前数据，单独的备份不会被删除。
+- DoRelay 不上传你的日程；但你连接的 AI 客户端**可能将读到的内容发送给其模型服务商**。只连接你信任的客户端。检查更新会访问 GitHub，自动检查默认关闭，不会自动下载或安装。
 
-```powershell
-$mcp = Join-Path $env:LOCALAPPDATA 'Programs\DoRelay\dorelay-mcp.exe'
-Test-Path $mcp
-codex mcp add dorelay -- "$mcp"
-codex mcp list
-```
+[源码构建](docs/BUILD.md) · [发行说明](https://github.com/Xiashano1/DoRelay/releases) · [问题反馈](https://github.com/Xiashano1/DoRelay/issues)
 
-你也可以直接把下面的 [完整 MCP 接入教程](docs/MCP.zh-CN.md) 交给 AI，包括 Codex、Antigravity、Claude Code、通用 JSON/TOML 配置、可复制的安装提示词、Agent Skill 与故障排查。DeepSeek 等模型需要通过支持本地 stdio MCP 的客户端或 Harness 使用；模型名本身不保证支持 MCP。纯云端网页不能直接运行电脑里的 exe。
-
-## 性能与数据
-
-后台托盘进程等待事件与提醒时间，不持续渲染隐藏窗口；面板打开时才创建原生 UI。周、月历只读取必要摘要和准确数量，无变化时不重复刷新。默认使用软件渲染，避免无必要地唤醒独立显卡；如需尝试 GPU 原生渲染，可先退出托盘再用 `dorelay.exe --gpu` 启动。
-
-开发机器上一次实测：后台约 11 MiB，软件渲染下打开面板的总内存约 223 MiB。不同系统、字体与数据数量会影响结果。
-
-数据默认位于 `%LOCALAPPDATA%\DoRelay\dorelay.sqlite3`，免安装版也使用这个用户数据目录。若需要独立数据文件，可让 GUI 和 MCP 指向同一个绝对 `DORELAY_DB` 路径。DoRelay 自己不联网发送任务，但 AI 客户端可能将它读取的信息交给对应模型服务，请只连接可信的客户端。
-
-## 开发与贡献
-
-Windows x64、Rust MSVC 工具链、C++ Build Tools 与 Windows SDK：
-
-```powershell
-git clone https://github.com/Xiashano1/DoRelay.git
-cd DoRelay
-powershell -ExecutionPolicy Bypass -File scripts/build.ps1
-```
-
-构建方法、安装包制作与源码包说明见 [BUILD.md](docs/BUILD.md)。桌面程序采用 GPL-3.0-only，独立 Core 与 MCP 适配器、Agent Skill、文档及脚本采用 Apache-2.0；第三方依赖保留原许可证。[许可证说明](LICENSE.md)。
-
-目前仍是 Windows x64 早期预览，v1.0.0 是未来稳定版目标。欢迎在 [Issues](https://github.com/Xiashano1/DoRelay/issues) 反馈问题或提出建议。
+技术栈：Rust + Slint + SQLite。组合桌面应用为 **GPL-3.0-only**；独立核心库、MCP、规划 Skill、文档和自写脚本为 **Apache-2.0**。[许可证](LICENSE.md) · [第三方声明](THIRD_PARTY.md)。

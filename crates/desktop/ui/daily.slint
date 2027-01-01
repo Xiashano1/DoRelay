@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { ListView } from "std-widgets.slint";
+
+export struct UiHabit { id: string, revision: string, title: string, done: bool, archived: bool }
+export global DailyState {
+    in-out property <[UiHabit]> rows;
+    in-out property <string> day;
+    in-out property <int> total;
+    in-out property <int> completed;
+    in-out property <int> archive-count;
+    in-out property <bool> show-archived;
+    in-out property <string> draft;
+    in-out property <string> edit-id;
+    in-out property <string> edit-revision;
+    in-out property <string> message;
+    callback display(bool);
+    callback save(string, string, string);
+    callback check(string, string, string, bool);
+    callback archive(string, string, bool);
+}
+
+component DailyButton inherits Rectangle {
+    in property<string> label;
+    in property<color> ink; in property<color> line;
+    in property<color> hover; in property<color> accent;
+    in property<length> size;
+    in property<bool> available:true; in property<bool> checkable; in property<bool> checked;
+    in property<color> mark-ink: white;
+    callback pressed();
+    accessible-role:button; accessible-label:label; accessible-enabled:root.available;
+    accessible-action-default=>{if root.available {root.pressed();}}
+    height:32px; border-radius:6px; border-width:1px;
+    border-color:focus.has-focus?root.accent:root.line;
+    background:area.has-hover&&root.available?root.hover:transparent;
+    opacity:root.available?1:0.48;
+    if root.checkable:Rectangle {width:17px;height:17px;x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;
+        border-radius:8.5px;border-width:1.4px;border-color:root.checked?root.accent:root.ink;
+        background:root.checked?root.accent:transparent;
+        if root.checked:Rectangle{x:(parent.width - 12px)/2;y:(parent.height - 12px)/2;width:12px;height:12px;background:transparent;
+            for i in 4:Rectangle{x:(i+1)*1px;y:(i+5)*1px;width:2px;height:2px;border-radius:1px;background:root.mark-ink;}
+            for i in 7:Rectangle{x:(i+4)*1px;y:(8 - i)*1px;width:2px;height:2px;border-radius:1px;background:root.mark-ink;}
+        }
+    }
+    if !root.checkable:Text { x:4px;y:0px;height:parent.height;width:parent.width - 8px;text:root.label;color:root.ink;
+        font-size:root.size;horizontal-alignment:center;vertical-alignment:center;overflow:elide; }
+    forward-focus:focus;
+    focus:=FocusScope { enabled:root.available;
+        key-pressed(e)=>{if e.text==Key.Return || e.text==" " {root.pressed();return accept;}return reject;} }
+    area:=TouchArea {enabled:root.available;mouse-cursor:pointer;clicked=>{root.pressed();}}
+}
+
+export component DailyPage inherits Rectangle {
+    in property<bool> english; in property<bool> traditional;
+    in property<color> ink; in property<color> muted; in property<color> line;
+    in property<color> surface; in property<color> accent; in property<color> accent-text;
+    in property<color> hover; in property<float> font-factor:1;
+    in property<string> cjk-font;
+    private property<length> body:14px*font-factor;
+    private property<length> small:12px*font-factor;
+    private property<string> add-label:english?"Add":(traditional?"新增":"添加");
+    private property<string> save-label:english?"Save":(traditional?"儲存":"保存");
+    private property<string> cancel-label:english?"Cancel":"取消";
+    private property<string> edit-label:english?"Rename":(traditional?"重新命名":"改名");
+    private property<string> archive-label:english?"Archive":(traditional?"封存":"归档");
+    private property<string> restore-label:english?"Restore":(traditional?"恢復":"恢复");
+    function reset-editor(){DailyState.edit-id="";DailyState.edit-revision="";DailyState.draft="";DailyState.message="";}
+    function submit(){if DailyState.draft!=""{DailyState.save(DailyState.edit-id,DailyState.edit-revision,DailyState.draft);}}
+    vertical-stretch:1;
+    VerticalLayout {spacing:9px;
+        HorizontalLayout{spacing:7px;height:max(36px,root.body*2.25);
+            Text {text:root.english?"Daily habits":(root.traditional?"每日任務":"每日任务");color:root.ink;vertical-alignment:center;
+                font-size:22px*root.font-factor;font-weight:root.english?600:400;horizontal-stretch:1;overflow:elide;}
+            DailyButton{label:DailyState.show-archived?(root.english?"Back to active":(root.traditional?"返回進行中":"返回进行中")):
+                    (root.english?"Archived":(root.traditional?"已封存":"已归档"))+" ("+DailyState.archive-count+")";
+                width:max(100px,root.small*8.5); size:root.small;ink:root.muted;line:root.line;accent:root.accent;hover:root.hover;
+                pressed=>{root.reset-editor();DailyState.display(!DailyState.show-archived);}}
+        }
+        if !DailyState.show-archived:VerticalLayout{spacing:5px;
+            HorizontalLayout{spacing:8px;height:max(21px,root.small*1.6);
+                Text{text:DailyState.day;color:root.muted;font-size:root.small;vertical-alignment:center;horizontal-stretch:1;}
+                Text{text:DailyState.completed+" / "+DailyState.total+(root.english?" done today":(root.traditional?" 今日已完成":" 今日已完成"));
+                    color:root.muted;font-size:root.small;vertical-alignment:center;}}
+            Rectangle{height:3px;background:root.line;border-radius:1.5px;
+                Rectangle{x:0px;y:0px;height:parent.height;width:DailyState.total>0?parent.width*DailyState.completed/DailyState.total:0px;border-radius:1.5px;background:root.accent;}}
+        }
+        if !DailyState.show-archived:HorizontalLayout{spacing:6px;height:max(37px,root.body*2.25);
+            entry-box:=Rectangle{horizontal-stretch:1;border-width:1px;border-color:entry.has-focus?root.accent:root.line;border-radius:7px;background:root.surface;
+                if DailyState.draft=="":Text{x:10px;width:parent.width - 20px;text:root.english?"Add a daily habit…":(root.traditional?"新增一個每日習慣…":"添加一个每日习惯…");
+                    font-size:root.body;color:root.muted;overflow:elide;vertical-alignment:center;}
+                entry:=TextInput { x:10px;y:0px;width:parent.width - 20px;height:parent.height;text<=>DailyState.draft;color:root.ink;
+                    font-family:root.cjk-font;font-size:root.body;single-line:true;vertical-alignment:center;
+                    accessible-label:root.english?"Habit name":(root.traditional?"習慣名稱":"习惯名称");accepted=>{root.submit();}}
+            }
+            DailyButton {label:DailyState.edit-id==""?root.add-label:root.save-label;width:max(56px,root.small*4.8);
+                available:DailyState.draft!="";size:root.small;ink:root.ink;line:root.line;accent:root.accent;hover:root.hover;pressed=>{root.submit();}}
+            if DailyState.edit-id!="":DailyButton {label:root.cancel-label;width:max(55px,root.small*4.8);size:root.small;ink:root.muted;line:root.line;
+                accent:root.accent;hover:root.hover;pressed=>{root.reset-editor();}}
+        }
+        if DailyState.message!="":Text{text:DailyState.message;color:root.muted;font-size:root.small;overflow:elide;}
+        if DailyState.rows.length==0:Rectangle{vertical-stretch:1;
+            VerticalLayout{alignment:center;spacing:5px;
+                Text {horizontal-alignment:center;font-size:root.body;color:root.ink;text:DailyState.show-archived?
+                    (root.english?"No archived habits":(root.traditional?"沒有已封存的習慣":"没有已归档的习惯")):
+                    (root.english?"No daily habits yet":(root.traditional?"還沒有每日習慣":"还没有每日习惯"));}
+                if !DailyState.show-archived:Text {horizontal-alignment:center;wrap:word-wrap;text:root.english?"Add one above. Check-offs are saved separately for each day.":
+                    (root.traditional?"在上方新增。每天的打卡都會單獨保存。":"在上方添加。每天的打卡都会单独保存。");font-size:root.small;color:root.muted;}
+            }}
+        if DailyState.rows.length>0:ListView{vertical-stretch:1;horizontal-scrollbar-policy:always-off;
+            for h in DailyState.rows:Rectangle{height:max(48px,root.body*3.2);
+                Rectangle{x:0;y:parent.height - 1px;width:parent.width - 12px;height:1px;background:root.line;}
+                HorizontalLayout {padding-right:13px;spacing:7px;alignment:stretch;
+                    if !h.archived:DailyButton{width:32px;height:max(48px,root.body*3.2);checkable:true;checked:h.done;mark-ink:root.accent-text;size:18px*root.font-factor;ink:root.muted;accessible-checkable:true;accessible-checked:h.done;
+                        accessible-label:(root.english?(h.done?"Uncheck ":"Check "):(h.done?"取消打卡 ":"打卡 "))+h.title;
+                        line:transparent;accent:root.accent;hover:root.hover;pressed=>{DailyState.check(h.id,h.revision,DailyState.day,!h.done);}}
+                    Text{text:h.title;color:(h.done||h.archived)?root.muted:root.ink;font-size:root.body;
+                        font-family:root.cjk-font;vertical-alignment:center;horizontal-stretch:1;overflow:elide;}
+                    if !h.archived:DailyButton{height:max(48px,root.body*3.2);label:root.edit-label;width:max(50px,root.small*5.1);size:root.small;ink:root.muted;
+                       line:transparent;accent:root.accent;hover:root.hover;
+                       pressed=>{DailyState.edit-id=h.id;DailyState.edit-revision=h.revision;DailyState.draft=h.title;DailyState.message="";}}
+                    DailyButton{height:max(48px,root.body*3.2);label:h.archived?root.restore-label:root.archive-label;width:max(50px,root.small*5.1);size:root.small;ink:root.muted;
+                        line:transparent;accent:root.accent;hover:root.hover;pressed=>{DailyState.archive(h.id,h.revision,!h.archived);}}
+                }
+            }
+        }
+    }
+}

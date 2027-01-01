@@ -1,11 +1,12 @@
 """Optional Windows integration QA (pywin32 + psutil).
 Uses a NEW, never-activated Windows desktop and a temporary task DB. Never switches the user's desktop or sends input to their windows.
 """
+from current_build import build_dir
 from pathlib import Path
 from contextlib import closing
 import win32api,win32gui,win32con as C,win32process,win32event,win32service,psutil
 import os, subprocess, tempfile, time, json, datetime as dt, sqlite3,uuid
-root=Path(__file__).resolve().parents[1]; dist=Path(os.environ.get("DORELAY_QA_DIST", str(root/"dist/v0.2.0")));app=dist/"dorelay.exe";mcp=dist/"dorelay-mcp.exe"
+root=Path(__file__).resolve().parents[1]; dist=Path(os.environ.get("DORELAY_QA_DIST", str(build_dir(root))));app=dist/"dorelay.exe";mcp=dist/"dorelay-mcp.exe"
 name="DoRelay_QA_"+uuid.uuid4().hex
 desk=win32service.CreateDesktop(name,0,C.DESKTOP_CREATEWINDOW|C.DESKTOP_CREATEMENU|C.DESKTOP_READOBJECTS|C.DESKTOP_WRITEOBJECTS|C.DESKTOP_ENUMERATE,None)
 handles=[];owned=set()
@@ -44,7 +45,7 @@ def mcp_call(params,env):
     finally:proc.stdin.close();proc.wait(timeout=4)
 
 base=None
-with tempfile.TemporaryDirectory(prefix="dorelay-flow-") as tmp:
+with tempfile.TemporaryDirectory(prefix="dorelay-flow-",ignore_cleanup_errors=True) as tmp:
     db=Path(tmp)/"isolated.db";env={**os.environ,"DORELAY_DB":str(db)}
     try:
         base=start(["--background"],env);wait(db.exists);time.sleep(.5)
@@ -54,7 +55,7 @@ with tempfile.TemporaryDirectory(prefix="dorelay-flow-") as tmp:
                 con.execute("insert into tasks(title,day) values(?,?)",("GUI QA",dt.date.today().isoformat()))
                 con.commit()
         t0=time.perf_counter();start([],env) # normal launch signals the existing scheduler to open its native panel
-        panel=wait(lambda:find("DoRelay · 任务接力"));owned.add(win32process.GetWindowThreadProcessId(panel)[1])
+        panel=wait(lambda:find("DoRelay"));owned.add(win32process.GetWindowThreadProcessId(panel)[1])
         print(f"Normal launch until visible window: {1000*(time.perf_counter()-t0):.0f} ms",flush=True);time.sleep(1); hosted=psutil.Process(base).memory_info(); panelmem=psutil.Process(win32process.GetWindowThreadProcessId(panel)[1]).memory_info(); print(f"Measured while dashboard open (host + panel): RSS sum {(hosted.rss + panelmem.rss) / 1048576:.2f} MiB; private sum {(hosted.private + panelmem.private) / 1048576:.2f} MiB", flush=True)
         if os.environ.get("DORELAY_GPU_QA")=="1":
             pid=win32process.GetWindowThreadProcessId(panel)[1]
@@ -79,14 +80,14 @@ with tempfile.TemporaryDirectory(prefix="dorelay-flow-") as tmp:
             def check():
                 with closing(sqlite3.connect(db)) as con:
                     return con.execute("select done,clock,rev from tasks where title='GUI QA'").fetchone()
-            click(229,238); wait(lambda:check()[0]==1,4)
-            click(936,80); wait(lambda:check()[0]==0 and check()[2]>=3,4)
+            click(229,197); wait(lambda:check()[0]==1,4)
+            click(936,39); wait(lambda:check()[0]==0 and check()[2]>=3,4)
             # A separate MCP process writes while the panel is open. Its IPC notice
             # must refresh the live list even with unchanged refreshes suppressed.
             external="GUI EXTERNAL QA"
             mcp_call({"name":"add_task","arguments":{"title":external,"date":dt.date.today().isoformat()}},env)
             time.sleep(.8)
-            click(229,275)
+            click(229,234)
             def external_done():
                 with closing(sqlite3.connect(db)) as con:
                     return con.execute("select done from tasks where title=?",(external,)).fetchone()==(1,)
@@ -97,31 +98,58 @@ with tempfile.TemporaryDirectory(prefix="dorelay-flow-") as tmp:
                 with closing(sqlite3.connect(db)) as con:
                     v=con.execute("select value from app_preferences where key=?",(key,)).fetchone()
                     return v[0] if v else None
+            assert win32gui.GetWindowText(panel)=="DoRelay"
+            # WM_GETICON is synchronous; query from the window's own QA desktop
+            # without activating or switching the user's physical desktop.
+            original_desktop=win32service.GetThreadDesktop(win32api.GetCurrentThreadId())
+            try:
+                desk.SetThreadDesktop()
+                icons=[win32gui.SendMessage(panel,C.WM_GETICON,i,0) for i in (0,1,2)]
+            finally:
+                original_desktop.SetThreadDesktop()
+            print("Native window title and custom icon handles:",win32gui.GetWindowText(panel),icons,flush=True)
+            large,small=win32gui.ExtractIconEx(str(app),0)
+            assert large and small,"Missing executable icon resources"
+            for icon in large+small:win32gui.DestroyIcon(icon)
+            if not any(icons):print("Native icon handle unavailable on inactive desktop; EXE icon resources verified",flush=True)
             style=win32gui.GetWindowLong(panel,C.GWL_STYLE)
             rect=win32gui.GetWindowRect(panel);client=win32gui.ClientToScreen(panel,(0,0))
             inset=client[1]-rect[1]
             print(f"Native style={style:#x}, top non-client inset={inset}px",flush=True)
-            # Winit may retain WS_CAPTION for resizing/snap, but hide the actual frame.
-            assert inset<=12,(hex(style),rect,client)
-            click(865,41);wait(lambda:win32gui.IsIconic(panel),4)
-            win32gui.ShowWindow(panel,C.SW_RESTORE);wait(lambda:not win32gui.IsIconic(panel),4)
-            click(911,41);wait(lambda:(win32gui.GetWindowPlacement(panel)[1]==C.SW_SHOWMAXIMIZED),4)
-            win32gui.ShowWindow(panel,C.SW_RESTORE);wait(lambda:not (win32gui.GetWindowPlacement(panel)[1]==C.SW_SHOWMAXIMIZED),4)
+            # Native non-client frame and system caption behavior.
+            for flag in (C.WS_CAPTION,C.WS_SYSMENU,C.WS_THICKFRAME,C.WS_MINIMIZEBOX,C.WS_MAXIMIZEBOX):
+                assert style & flag == flag,(hex(style),hex(flag))
+            assert inset>12,(hex(style),rect,client)
+            win32gui.PostMessage(panel,C.WM_SYSCOMMAND,C.SC_MINIMIZE,0);wait(lambda:win32gui.IsIconic(panel),4)
+            win32gui.PostMessage(panel,C.WM_SYSCOMMAND,C.SC_RESTORE,0);wait(lambda:not win32gui.IsIconic(panel),4)
+            win32gui.PostMessage(panel,C.WM_SYSCOMMAND,C.SC_MAXIMIZE,0);wait(lambda:win32gui.GetWindowPlacement(panel)[1]==C.SW_SHOWMAXIMIZED,4)
+            win32gui.PostMessage(panel,C.WM_SYSCOMMAND,C.SC_RESTORE,0);wait(lambda:win32gui.GetWindowPlacement(panel)[1]!=C.SW_SHOWMAXIMIZED,4)
             time.sleep(.3)
-            # Open Week, Month, Year, then return to today's list and Settings.
-            for yy in (136,170,205,101):
+            # On an inactive QA desktop physical wheel input cannot reliably
+            # route through Winit. The desktop self-check dispatches wheel
+            # events directly into the same Slint scene and checks viewport offsets.
+            for yy in (63,98,133,168):
                 click(70,yy)
+            click(70,28)
             click(70,672)
-            click(940,199); wait(lambda:pref("dark")==1,4)
-            click(299,295); wait(lambda:pref("accent_rgb")==0xaa597f,4)
-            click(946,347); wait(lambda:pref("reduced_motion")==1,4)
-            click(946,452); wait(lambda:pref("show_completed")==0,4)
-            click(887,504); wait(lambda:pref("snooze_minutes")==15,4)
-            print("PASS: frameless native GUI, minimize/maximize, checkbox/undo, calendar navigation, custom theme selection and settings saved",flush=True)
+            click(930,145); wait(lambda:pref("language")==1,4)
+            click(855,145); wait(lambda:pref("language")==0,4)
+            click(940,236); wait(lambda:pref("dark")==1,4)
+            click(299,335); wait(lambda:pref("accent_rgb")==0xaa597f,4)
+            # The four speed buttons share the former toggle row. Chinese
+            # labels use equal 48px widths and 8px gaps; test each setting,
+            # ending in Off to keep later UI steps free of animation.
+            for x,speed in ((835,1),(891,2),(947,3),(779,0)):
+                click(x,387)
+                wait(lambda:pref("animation_speed")==speed and pref("reduced_motion")==int(speed==0),4)
+            print("PASS: Off / Fast / Medium / Slow animation controls and legacy preference persisted",flush=True)
+            click(937,473); wait(lambda:pref("renderer_mode")==1,4)
+            click(946,573); wait(lambda:pref("show_completed")==0,4)
+            click(887,624); wait(lambda:pref("snooze_minutes")==15,4)
+            print("PASS: native title bar, minimize/maximize, checkbox/undo, calendar navigation, custom theme and settings saved",flush=True)
         t0=time.perf_counter()
-        if uiqa:click(958,41)
-        else:win32gui.PostMessage(panel,C.WM_CLOSE,0,0)
-        wait(lambda:not find("DoRelay · 任务接力"))
+        win32gui.PostMessage(panel,C.WM_SYSCOMMAND,C.SC_CLOSE,0)
+        wait(lambda:not find("DoRelay"))
         wait(lambda:not psutil.Process(base).children())
         idle=psutil.Process(base).memory_info(); print(f"Panel close until process gone: {1000*(time.perf_counter()-t0):.0f} ms; host RSS {idle.rss/1048576:.2f} MiB; private {idle.private/1048576:.2f} MiB",flush=True)
         tasktime=dt.datetime.now();args={"title":"隔离桌面通知测试","date":tasktime.strftime("%Y-%m-%d"),"time":tasktime.strftime("%H:%M")}
@@ -143,6 +171,13 @@ with tempfile.TemporaryDirectory(prefix="dorelay-flow-") as tmp:
             wait(lambda:not find("DoRelay · 到点提醒"));wait(lambda:not psutil.Process(base).children())
             with closing(sqlite3.connect(db)) as con:assert con.execute("select notified,done from tasks where title=?", (args["title"],)).fetchone()==(1,0)
             print("PASS: normal launch => panel visible; close => native UI process released; MCP add => due reminder appeared; dismiss => persisted acknowledgment, task still pending; no UI child remained.")
+        # In the same isolated DB, the explicit quit command must close the
+        # background process even after repeated UI language changes.
+        quitpid=start(["--quit"],env)
+        basehandle=handles[0]
+        assert win32event.WaitForSingleObject(basehandle,5000)==C.WAIT_OBJECT_0,"Tray host did not exit"
+        assert win32process.GetExitCodeProcess(basehandle)==0
+        print("PASS: graceful tray host exit via --quit after language change",flush=True)
     finally:
         if base and psutil.pid_exists(base):
             for p in psutil.Process(base).children(recursive=True):

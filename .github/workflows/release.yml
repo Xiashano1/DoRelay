@@ -4,9 +4,6 @@ on:
   push:
     tags:
       - 'v[0-9]*.[0-9]*.[0-9]*'
-    # One-time retry of the unpublished v0.2.0 assets, without moving its tag.
-    branches:
-      - 'release/retry-v0.2.0'
 
 permissions:
   contents: write
@@ -18,7 +15,7 @@ concurrency:
 jobs:
   windows-x64:
     runs-on: windows-2025
-    timeout-minutes: 50
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -29,16 +26,11 @@ jobs:
         shell: pwsh
         run: |
           $tag = $env:GITHUB_REF_NAME
-          if ($env:GITHUB_REF_TYPE -eq 'branch') {
-            if ($env:GITHUB_REF_NAME -ne 'release/retry-v0.2.0') { throw 'Unexpected release branch' }
-            $tag = 'v0.2.0'
-            # Keep only the corrected archive generator in ignored scratch.
-            # Build, tests, installer and source archive still use the exact released tag.
-            New-Item -ItemType Directory -Force dist | Out-Null
-            Copy-Item -LiteralPath scripts/source_archive.ps1 -Destination dist/source_archive_retry.ps1
-            git checkout --detach "refs/tags/$tag"
-            if ($LASTEXITCODE -or (git rev-parse HEAD) -ne '568e8f13a29858ac3854f0e3f16bcd55777dbb66') { throw 'Retry tag verification failed' }
-          }
+          if ($env:GITHUB_REF_TYPE -ne 'tag') { throw 'A release tag is required' }
+          python scripts/release_guard_test.py
+          if ($LASTEXITCODE) { throw 'Release guard self-test failed' }
+          python scripts/release_guard.py tree HEAD
+          if ($LASTEXITCODE) { throw 'Public source inspection failed' }
           $version = [regex]::Match((Get-Content Cargo.toml -Raw),'(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
           if ($tag -ne "v$version") { throw 'Tag and Cargo version differ' }
           "DORELAY_VERSION=$version" >> $env:GITHUB_ENV
@@ -47,6 +39,11 @@ jobs:
           if ($LASTEXITCODE) { throw 'Rust setup failed' }
           rustup default 1.101.0-x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { throw 'Rust setup failed' }
+          # Use neutral source labels in compiler diagnostics inside distributed executables.
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+          $rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $HOME '.rustup' }
+          $flags = @("--remap-path-prefix=$env:GITHUB_WORKSPACE=/source","--remap-path-prefix=$cargoHome=/cargo","--remap-path-prefix=$rustupHome=/rustup","--remap-path-prefix=$env:RUNNER_TEMP=/tmp") -join [char]31
+          "CARGO_ENCODED_RUSTFLAGS=$flags" >> $env:GITHUB_ENV
           cargo fetch --locked
           if ($LASTEXITCODE) { throw 'Dependency fetch failed' }
 
@@ -97,12 +94,10 @@ jobs:
         env:
           CARGO_NET_OFFLINE: 'true'
         run: |
-          if (Test-Path dist/source_archive_retry.ps1) {
-            ./dist/source_archive_retry.ps1
-          } else {
-            ./scripts/source_archive.ps1
-          }
+          ./scripts/source_archive.ps1
           $out = "dist/packages-v$env:DORELAY_VERSION"
+          python scripts/release_guard.py packages "$out"
+          if ($LASTEXITCODE) { throw 'Package privacy / contents gate failed' }
           Get-Content "$out/SHA256SUMS.txt"
 
       - name: Publish verified release
@@ -135,6 +130,14 @@ jobs:
             $match = @($release.assets | Where-Object { $_.name -eq $name })
             $size = (Get-Item -LiteralPath (Join-Path $out $name)).Length
             if ($match.Count -ne 1 -or $match[0].size -ne $size) { throw "Asset mismatch: $name" }
+          }
+          # Verify the exact uploaded bytes while the release is still a draft.
+          $remote = Join-Path $env:RUNNER_TEMP 'dorelay-verify-remote'
+          New-Item -ItemType Directory -Path $remote | Out-Null
+          gh release download $tag --dir "$remote"
+          if ($LASTEXITCODE) { throw 'Unable to download the candidate release' }
+          foreach ($name in $names) {
+            if ((Get-FileHash -LiteralPath (Join-Path $remote $name)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $out $name)).Hash) { throw "Uploaded bytes differ: $name" }
           }
           gh release edit $tag --draft=false --prerelease
           if ($LASTEXITCODE) { throw 'Publish failed' }
