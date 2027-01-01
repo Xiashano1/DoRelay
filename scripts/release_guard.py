@@ -5,6 +5,7 @@
 """
 import argparse
 import hashlib
+from functools import lru_cache
 import os
 import re
 import struct
@@ -52,6 +53,43 @@ def source_ok(path):
     return p.parts[0] == "LICENSES" or p.parts[:2] == ("third_party", "licenses")
 
 
+@lru_cache(maxsize=1)
+def public_svg_names():
+    """Return only the authenticated upstream attribute table, or no exception."""
+    import tarfile
+    import tomllib
+    lock = tomllib.loads((ROOT / "Cargo.lock").read_text("utf8"))
+    pkg = next((p for p in lock["package"] if p["name"] == "usvg" and p["version"] == "0.45.1"
+                and p.get("source") == "registry+https://github.com/rust-lang/crates.io-index"), None)
+    if not pkg:
+        return b""
+    cache = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo") / "registry" / "cache"
+    for crate in cache.glob("*/usvg-0.45.1.crate"):
+        with crate.open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() != pkg["checksum"]:
+                continue
+        with tarfile.open(crate, "r:gz") as archive:
+            content = archive.extractfile("usvg-0.45.1/src/parser/svgtree/names.rs").read()
+        names = re.findall(rb'\("([^"]+)",\s*AId::', content)
+        if b"mask-border-source" in names:
+            return b"".join(names[names.index(b"mask-border-source"):])
+    return b""
+
+
+def public_linker_literal(name, payload, match):
+    """Only the complete CLI flag sequence or verified SVG table bytes in the desktop EXE."""
+    if name != "dorelay.exe" or match.start() < 2 or not match.group().startswith(b"sk-"):
+        return False
+    word = payload[match.start()-2:match.end()]
+    flags = (b"task"+b"--preview-settings"+b"--preview-wide"+b"--preview-live",
+             b"task"+b"--preview-settings-scroll-probe"+b"--preview-note-wheel")
+    if word in flags:
+        return True
+    if not word.startswith(b"mask-border-source") or not 64 <= len(word) <= 8192:
+        return False
+    return public_svg_names().startswith(word)
+
+
 def privacy(name, data):
     # A runner's install path is not a developer secret. Local private checkout,
     # profile and toolchain roots must never be copied to public releases.
@@ -63,8 +101,12 @@ def privacy(name, data):
             if len(variant) > 4 and any(variant.lower().encode(enc) in plain for enc in ("utf-8", "utf-16-le")):
                 fail("private machine path",name)
     for payload in (data, data.replace(b"\x00", b"") if b"\x00" in data else b""):
-        if any(re.search(pat, payload) for pat in TOKENS):
-            fail("possible credential",name)
+        for pat in TOKENS:
+            for match in re.finditer(pat, payload):
+                if not public_linker_literal(name, payload, match):
+                    # A short digest identifies a recurring false positive without logging its content.
+                    fingerprint = hashlib.sha256(match.group()).hexdigest()[:12]
+                    fail("possible credential " + fingerprint, name)
         for m in re.finditer(rb"(?i)\b[A-Z]:[/\\]+Users[/\\]+([\w.-]+)[/\\]+", payload):
             if m.group(1).decode("ascii","ignore").casefold() not in GENERIC_PROFILES:
                 fail("user profile path",name)

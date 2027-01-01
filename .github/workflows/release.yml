@@ -2,6 +2,8 @@ name: Windows release
 
 on:
   push:
+    branches:
+      - 'release/verify-v0.6.0'
     tags:
       - 'v[0-9]*.[0-9]*.[0-9]*'
 
@@ -25,11 +27,31 @@ jobs:
       - name: Check tag and toolchain
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $tag = $env:GITHUB_REF_NAME
-          if ($env:GITHUB_REF_TYPE -ne 'tag') { throw 'A release tag is required' }
-          python scripts/release_guard_test.py
+          $guard = 'scripts/release_guard.py'
+          $guardTest = 'scripts/release_guard_test.py'
+          if ($env:GITHUB_REF_TYPE -eq 'branch' -and $tag -eq 'release/verify-v0.6.0') {
+            # The original tag is immutable. Only reviewed release tooling may differ.
+            $tag = 'v0.6.0'
+            $source = 'dc187b8f2764c9b06c81e41229af47eb21ef7761'
+            $tree = '8f0416e860c54fc1ad5d8dcafc36d2758ca5ebdf'
+            if ((git rev-parse 'refs/tags/v0.6.0^{commit}') -ne $source -or (git rev-parse 'refs/tags/v0.6.0^{tree}') -ne $tree) { throw 'Release tag provenance mismatch' }
+            $allowed = @('.github/workflows/release.yml', $guard, $guardTest) | Sort-Object
+            $changed = @(git diff --name-only "$source..HEAD" | Sort-Object)
+            if ($LASTEXITCODE -or (Compare-Object $allowed $changed)) { throw 'Unexpected verifier changes' }
+            New-Item -ItemType Directory -Force dist | Out-Null
+            Copy-Item -LiteralPath $guard, $guardTest -Destination dist
+            $guard = 'dist/release_guard.py'
+            $guardTest = 'dist/release_guard_test.py'
+            git checkout --detach $source
+            if ($LASTEXITCODE -or (git rev-parse HEAD) -ne $source -or (git rev-parse 'HEAD^{tree}') -ne $tree -or (git status --porcelain)) { throw 'Cannot build the clean immutable tag' }
+            Write-Host "Verified immutable tagged source $source (tree $tree)."
+          } elseif ($env:GITHUB_REF_TYPE -ne 'tag') { throw 'Unexpected release ref' }
+          "DORELAY_PUBLIC_GUARD=$guard" >> $env:GITHUB_ENV
+          python $guardTest
           if ($LASTEXITCODE) { throw 'Release guard self-test failed' }
-          python scripts/release_guard.py tree HEAD
+          python $guard tree HEAD
           if ($LASTEXITCODE) { throw 'Public source inspection failed' }
           $version = [regex]::Match((Get-Content Cargo.toml -Raw),'(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
           if ($tag -ne "v$version") { throw 'Tag and Cargo version differ' }
@@ -96,7 +118,7 @@ jobs:
         run: |
           ./scripts/source_archive.ps1
           $out = "dist/packages-v$env:DORELAY_VERSION"
-          python scripts/release_guard.py packages "$out"
+          python "$env:DORELAY_PUBLIC_GUARD" packages "$out"
           if ($LASTEXITCODE) { throw 'Package privacy / contents gate failed' }
           Get-Content "$out/SHA256SUMS.txt"
 

@@ -19,6 +19,22 @@ class GuardTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit,"credential"):
             guard.privacy("fake.rs", bad)
 
+    def test_compiler_literals_are_not_a_token_bypass(self):
+        exe = "dorelay.exe"
+        flag = b"task"+b"--preview-settings"+b"--preview-wide"+b"--preview-live"
+        guard.privacy(exe, flag)
+        secret = b"sk-" + b"abcd" * 12
+        svg = b"mask-border-source" + b"sampleattribute" * 5
+        with patch.object(guard, "public_svg_names", return_value=svg):
+            guard.privacy(exe, svg)
+            for name, value in (("source.rs",flag), (exe,flag+b"z"), (exe,b"ta"+secret),
+                                (exe,flag+b" "+secret), (exe,svg+b"z"), (exe,secret.decode().encode("utf-16le"))):
+                with self.assertRaisesRegex(SystemExit, "credential"):
+                    guard.privacy(name, value)
+        with patch.object(guard, "public_svg_names", return_value=b""):
+            with self.assertRaisesRegex(SystemExit, "credential"):
+                guard.privacy(exe, svg)
+
     def test_distribution(self):
         import base64
         import zipfile
